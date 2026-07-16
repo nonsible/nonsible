@@ -1,15 +1,63 @@
 use super::{Task, TaskInput, TaskType};
 use serde_yaml::Value;
 use std::collections::HashSet;
+use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-pub fn load_tasks_from_file(task_yaml: &str) -> Result<Vec<Task>, String> {
+#[derive(Debug)]
+pub enum TaskLoadError {
+    ResolveTasksFile { path: PathBuf, source: std::io::Error },
+    ReadTasksFile { path: PathBuf, source: std::io::Error },
+    YamlParse(serde_yaml::Error),
+    InvalidIncludePath(PathBuf),
+    IncludeCycle(PathBuf),
+    NoValidTasks,
+}
+
+impl fmt::Display for TaskLoadError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            TaskLoadError::ResolveTasksFile { path, source } => {
+                write!(f, "Couldn't resolve tasks file {}: {source}", path.display())
+            }
+            TaskLoadError::ReadTasksFile { path, source } => {
+                write!(f, "Couldn't read tasks file {}: {source}", path.display())
+            }
+            TaskLoadError::YamlParse(source) => {
+                write!(f, "Couldn't deserialize the YAML file: {source}")
+            }
+            TaskLoadError::InvalidIncludePath(path) => {
+                write!(f, "Invalid include path: {}", path.display())
+            }
+            TaskLoadError::IncludeCycle(path) => {
+                write!(f, "Detected an include cycle while reading {}", path.display())
+            }
+            TaskLoadError::NoValidTasks => write!(f, "No valid tasks found in YAML file"),
+        }
+    }
+}
+
+impl std::error::Error for TaskLoadError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            TaskLoadError::ResolveTasksFile { source, .. } => Some(source),
+            TaskLoadError::ReadTasksFile { source, .. } => Some(source),
+            TaskLoadError::YamlParse(source) => Some(source),
+            TaskLoadError::InvalidIncludePath(_) => None,
+            TaskLoadError::IncludeCycle(_) => None,
+            TaskLoadError::NoValidTasks => None,
+        }
+    }
+}
+
+pub fn load_tasks_from_file(task_yaml: &str) -> Result<Vec<Task>, TaskLoadError> {
     let mut visited = HashSet::new();
     load_tasks_from_file_with_context(task_yaml, &mut visited, Vec::new())
 }
 
-pub fn parse_tasks_yaml(yaml_string: &str, base_dir: &Path) -> Result<Vec<Task>, String> {
+#[cfg(test)]
+pub fn parse_tasks_yaml(yaml_string: &str, base_dir: &Path) -> Result<Vec<Task>, TaskLoadError> {
     parse_tasks_yaml_with_context(yaml_string, base_dir, &mut HashSet::new(), Vec::new())
 }
 
@@ -17,25 +65,26 @@ fn load_tasks_from_file_with_context(
     task_yaml: &str,
     visited: &mut HashSet<PathBuf>,
     inherited_label_filters: Vec<Vec<String>>,
-) -> Result<Vec<Task>, String> {
-    let canonical_path = fs::canonicalize(task_yaml)
-        .map_err(|error| format!("Couldn't resolve tasks file {task_yaml}: {error}"))?;
+) -> Result<Vec<Task>, TaskLoadError> {
+    let logical_path = Path::new(task_yaml);
+    let base_dir = logical_path.parent().unwrap_or_else(|| Path::new("."));
 
-    if !visited.insert(canonical_path.clone()) {
-        return Err(format!(
-            "Detected an include cycle while reading {}",
-            canonical_path.display()
-        ));
-    }
-
-    let yaml_string = fs::read_to_string(&canonical_path).map_err(|error| {
-        format!(
-            "Couldn't read tasks file {}: {error}",
-            canonical_path.display()
-        )
+    let canonical_path = fs::canonicalize(task_yaml).map_err(|source| TaskLoadError::ResolveTasksFile {
+        path: logical_path.to_path_buf(),
+        source,
     })?;
 
-    let base_dir = canonical_path.parent().unwrap_or_else(|| Path::new("."));
+    if !visited.insert(canonical_path.clone()) {
+        return Err(TaskLoadError::IncludeCycle(canonical_path));
+    }
+
+    let yaml_string = fs::read_to_string(&canonical_path).map_err(|source| {
+        TaskLoadError::ReadTasksFile {
+            path: canonical_path.clone(),
+            source,
+        }
+    })?;
+
     let result = parse_tasks_yaml_with_context(
         &yaml_string,
         base_dir,
@@ -51,9 +100,8 @@ fn parse_tasks_yaml_with_context(
     base_dir: &Path,
     visited: &mut HashSet<PathBuf>,
     inherited_label_filters: Vec<Vec<String>>,
-) -> Result<Vec<Task>, String> {
-    let entries: Vec<Value> = serde_yaml::from_str(yaml_string)
-        .map_err(|error| format!("Couldn't deserialize the YAML file: {error}"))?;
+) -> Result<Vec<Task>, TaskLoadError> {
+    let entries: Vec<Value> = serde_yaml::from_str(yaml_string).map_err(TaskLoadError::YamlParse)?;
 
     let mut tasks = Vec::new();
     let mut skipped = 0usize;
@@ -81,13 +129,13 @@ fn parse_tasks_yaml_with_context(
             match load_tasks_from_file_with_context(
                 include_path
                     .to_str()
-                    .ok_or_else(|| format!("Invalid include path: {}", include_path.display()))?,
+                    .ok_or_else(|| TaskLoadError::InvalidIncludePath(include_path.clone()))?,
                 visited,
                 task.label_filters.clone(),
             ) {
                 Ok(included_tasks) => tasks.extend(included_tasks),
                 Err(error) => {
-                    if error.contains("include cycle") {
+                    if matches!(&error, TaskLoadError::IncludeCycle(_)) {
                         return Err(error);
                     }
                     eprintln!("Skipping include from task '{}' : {}", task.name, error);
@@ -107,7 +155,7 @@ fn parse_tasks_yaml_with_context(
     }
 
     if tasks.is_empty() && skipped > 0 {
-        Err("No valid tasks found in YAML file".to_string())
+        Err(TaskLoadError::NoValidTasks)
     } else {
         Ok(tasks)
     }

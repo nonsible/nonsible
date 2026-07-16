@@ -1,16 +1,13 @@
 mod executor;
 mod transport;
+mod ui;
 mod utils;
 
 use crate::task::Task;
 use colored::Colorize;
-use prettytable::{Cell, Row, Table};
-use rpassword::read_password;
 use serde::{Deserialize, Serialize};
 use serde_yaml::Value;
 use std::fs;
-use std::io;
-use std::io::Write;
 use std::net::Ipv4Addr;
 use std::path::Path;
 
@@ -44,109 +41,11 @@ struct ConnectionInput {
 
 impl Connection {
     pub fn create_connection() -> Connection {
-        let stdin = io::stdin();
-
-        println!("New ip (Eg: 10.148.02.2): ");
-        let mut ip = String::new();
-        let _ = stdin.read_line(&mut ip);
-        let ip_adress: Ipv4Addr = ip.trim().parse().expect("Parse failed");
-
-        println!("New username: ");
-        let mut username: String = String::new();
-        let _ = stdin.read_line(&mut username);
-        username = username.trim().to_string();
-
-        println!("New name: ");
-        let mut name: String = String::new();
-        let _ = stdin.read_line(&mut name);
-        name = name.trim().to_string();
-
-        println!("Pem file? y/n: ");
-        let mut r_pemfile: String = String::new();
-        let _ = stdin.read_line(&mut r_pemfile);
-
-        let pemfile = if r_pemfile.trim().eq_ignore_ascii_case("y") {
-            println!("Pem file: ");
-            std::io::stdout().flush().unwrap();
-            read_password().unwrap()
-        } else {
-            String::new()
-        };
-
-        println!("Sudo? y/n: ");
-        let mut r_sudo: String = String::new();
-        let _ = stdin.read_line(&mut r_sudo);
-
-        let sudo = r_sudo.trim().eq_ignore_ascii_case("y");
-
-        let sudo_password = if sudo {
-            println!("Type the root password (leave empty if sudo does not require password): ");
-            std::io::stdout().flush().unwrap();
-            read_password().unwrap()
-        } else {
-            String::new()
-        };
-
-        println!("Adding labels? y/n: ");
-        let mut res_labels: String = String::new();
-        let _ = stdin.read_line(&mut res_labels);
-
-        let labels = if res_labels.trim().eq_ignore_ascii_case("y") {
-            println!("Add the labels separating by commas");
-            println!("E.g: label1,label2,label3");
-            let mut prev_labels = String::new();
-            let _ = stdin.read_line(&mut prev_labels);
-
-            prev_labels
-                .split(',')
-                .map(|s| s.trim().to_string())
-                .filter(|s| !s.is_empty())
-                .collect()
-        } else {
-            vec![]
-        };
-
-        Connection {
-            ip: ip_adress,
-            username,
-            name,
-            status: false,
-            os: utils::OsFamily::Unknown("Unknown".to_string()),
-            sudo,
-            sudo_password,
-            pem: pemfile,
-            labels,
-        }
+        ui::create_connection()
     }
 
-    pub fn list_connection(connections: &mut Vec<Connection>) {
-        let mut table = Table::new();
-
-        table.add_row(prettytable::row![H5cb -> "TARGETS"]);
-        table.add_row(prettytable::row![cb -> "NAME", cb -> "CONNECTION", cb -> "SUDO", cb -> "OS", cb -> "LABELS"]);
-
-        if !connections.is_empty() {
-            for conn in connections {
-                let connection = transport::ssh_target(conn);
-                table.add_row(Row::new(vec![
-                    Cell::new(&conn.name),
-                    Cell::new(&connection),
-                    Cell::new(&conn.sudo.to_string()),
-                    Cell::new(&conn.os.to_string()),
-                    Cell::new(&utils::representing_labels_as_string(&conn.labels)),
-                ]));
-            }
-        } else {
-            table.add_row(Row::new(vec![
-                Cell::new("thisIsAnExample"),
-                Cell::new("user@1.2.3.4"),
-                Cell::new("true"),
-                Cell::new("Ubuntu"),
-                Cell::new("label1, label2"),
-            ]));
-        }
-
-        table.printstd();
+    pub fn list_connection(connections: &[Connection]) {
+        ui::list_connection(connections);
     }
 
     pub fn test_connection(connections: &mut Vec<Connection>) {
@@ -173,50 +72,32 @@ impl Connection {
     ) {
         let policy = execution_policy(args);
 
-        for conn in connections {
-            if !conn.status && policy.stop_on_failure {
-                print_connection_failure_hint("--force");
-                return;
+        execute_tasks_with_policy(connections, tasks, policy, |conn, task| {
+            match executor::execute_task(conn, task) {
+                Ok(output) => ui::print_task_result(task.name.as_str(), conn, &output, policy.debug_output),
+                Err(error) => println!("{} failed on {}: {}", task.name.red(), conn.name.red(), error),
             }
-
-            if !conn.status && policy.skip_failed_connections {
-                print_connection_skip_hint();
-                continue;
-            }
-
-            for task in tasks.iter() {
-                if !conn.should_run_task(task) {
-                    continue;
-                }
-
-                match executor::execute_task(conn, task) {
-                    Ok(output) => print_task_result(task.name.as_str(), conn, &output, policy.debug_output),
-                    Err(error) => println!("{} failed on {}: {}", task.name.red(), conn.name.red(), error),
-                }
-            }
-        }
+        });
     }
 
     pub fn install_package(connections: &mut Vec<Connection>) {
-        let package = prompt_for_package_name();
-
-        for conn in connections {
-            match executor::run_package_action(conn, utils::PackageAction::Install, package.trim()) {
-                Ok(output) => print_simple_result("Installation", conn, &output),
-                Err(error) => println!("Installation failed on {}: {}", conn.name.red(), error),
-            }
-        }
+        let package = ui::prompt_for_package_name();
+        run_package_action_for_connections(
+            connections,
+            utils::PackageAction::Install,
+            package.trim(),
+            "Installation",
+        );
     }
 
     pub fn uninstall_package(connections: &mut Vec<Connection>) {
-        let package = prompt_for_package_name();
-
-        for conn in connections {
-            match executor::run_package_action(conn, utils::PackageAction::Uninstall, package.trim()) {
-                Ok(output) => print_simple_result("Uninstallation", conn, &output),
-                Err(error) => println!("Uninstallation failed on {}: {}", conn.name.red(), error),
-            }
-        }
+        let package = ui::prompt_for_package_name();
+        run_package_action_for_connections(
+            connections,
+            utils::PackageAction::Uninstall,
+            package.trim(),
+            "Uninstallation",
+        );
     }
 
     pub fn load_targets_from_file(host_file: &str) -> Result<Vec<Connection>, String> {
@@ -319,61 +200,83 @@ fn execution_policy(args: &[String]) -> ExecutionPolicy {
     }
 }
 
-fn prompt_for_package_name() -> String {
-    let stdin = io::stdin();
-    let mut package = String::new();
-    println!("Name of the package to install: ");
-    let _ = stdin.read_line(&mut package);
-    package
-}
+fn execute_tasks_with_policy<F>(
+    connections: &mut [Connection],
+    tasks: &[Task],
+    policy: ExecutionPolicy,
+    mut execute: F,
+) where
+    F: FnMut(&Connection, &Task),
+{
+    for conn in connections {
+        if !conn.status && policy.stop_on_failure {
+            ui::print_connection_failure_hint("--force");
+            return;
+        }
 
-fn print_connection_failure_hint(force_flag: &str) {
-    let warning_red = "  WARNING!!".to_string();
-    println!("\n{}", warning_red.red());
-    println!("A connection failed!");
-    println!("You can keep running Nonsible anyways using the argument {force_flag} \n");
-}
+        if !conn.status && policy.skip_failed_connections {
+            ui::print_connection_skip_hint();
+            continue;
+        }
 
-fn print_connection_skip_hint() {
-    let warning_red = "  WARNING!!".to_string();
-    println!("\n{}", warning_red.red());
-    println!("A connection failed!");
-    println!("Nonsible wont do any task on failed connections");
-    println!("You can keep running the tasks anyways using the argument --continueonerror \n");
-}
-
-fn print_task_result(task_name: &str, connection: &Connection, output: &std::process::Output, debug_output: bool) {
-    if output.status.success() {
-        println!("{} succesfully processed on {}", task_name.green(), connection.name.green());
-        return;
-    }
-
-    println!("{} failed on {}", task_name.red(), connection.name.red());
-    if debug_output {
-        let summary = transport::summarize_process_output(output);
-        if !summary.is_empty() {
-            println!("  {}", summary);
+        for task in tasks {
+            if conn.should_run_task(task) {
+                execute(conn, task);
+            }
         }
     }
 }
 
-fn print_simple_result(action: &str, connection: &Connection, output: &std::process::Output) {
-    if output.status.success() {
-        println!("{} succeeded on {}", action, connection.name.green());
-    } else {
-        let _ = output;
-        println!("{} failed on {}", action, connection.name.red());
+fn run_package_action_for_connections(
+    connections: &mut [Connection],
+    action: utils::PackageAction,
+    package: &str,
+    action_name: &str,
+) {
+    for conn in connections {
+        match executor::run_package_action(conn, action, package) {
+            Ok(output) => ui::print_simple_result(action_name, conn, &output),
+            Err(error) => println!("{action_name} failed on {}: {}", conn.name.red(), error),
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{execution_policy, Connection};
+    use super::{execute_tasks_with_policy, execution_policy, Connection};
     use crate::connection::utils::OsFamily;
     use crate::task::{Task, TaskType};
     use std::fs;
     use std::path::Path;
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn sample_connection(name: &str, status: bool) -> Connection {
+        Connection {
+            ip: "127.0.0.1".parse().unwrap(),
+            username: "ubuntu".to_string(),
+            name: name.to_string(),
+            status,
+            sudo: false,
+            sudo_password: String::new(),
+            os: OsFamily::Debian,
+            pem: String::new(),
+            labels: Vec::new(),
+        }
+    }
+
+    fn sample_task(name: &str) -> Task {
+        Task {
+            name: name.to_string(),
+            task: TaskType::UpdateAll,
+            command: String::new(),
+            package: String::new(),
+            src_file: String::new(),
+            dst_file: String::new(),
+            matchlabels: Vec::new(),
+            include: None,
+            label_filters: Vec::new(),
+        }
+    }
 
     #[test]
     fn parse_targets_yaml_uses_defaults() {
@@ -531,5 +434,53 @@ mod tests {
         let policy = execution_policy(&args);
 
         assert!(!policy.debug_output);
+    }
+
+    #[test]
+    fn install_policy_stops_on_first_failed_connection_by_default() {
+        let mut connections = vec![sample_connection("failed", false), sample_connection("healthy", true)];
+        let tasks = vec![sample_task("update")];
+        let policy = execution_policy(&["nonsible".to_string()]);
+        let mut executed = Vec::new();
+
+        execute_tasks_with_policy(&mut connections, &tasks, policy, |conn, task| {
+            executed.push((conn.name.clone(), task.name.clone()));
+        });
+
+        assert!(executed.is_empty());
+    }
+
+    #[test]
+    fn install_policy_skips_failed_connections_with_force() {
+        let mut connections = vec![sample_connection("failed", false), sample_connection("healthy", true)];
+        let tasks = vec![sample_task("update")];
+        let policy = execution_policy(&["nonsible".to_string(), "--force".to_string()]);
+        let mut executed = Vec::new();
+
+        execute_tasks_with_policy(&mut connections, &tasks, policy, |conn, task| {
+            executed.push((conn.name.clone(), task.name.clone()));
+        });
+
+        assert_eq!(executed, vec![("healthy".to_string(), "update".to_string())]);
+    }
+
+    #[test]
+    fn install_policy_runs_tasks_on_failed_connections_with_continue_on_error() {
+        let mut connections = vec![sample_connection("failed", false), sample_connection("healthy", true)];
+        let tasks = vec![sample_task("update")];
+        let policy = execution_policy(&["nonsible".to_string(), "--continueonerror".to_string()]);
+        let mut executed = Vec::new();
+
+        execute_tasks_with_policy(&mut connections, &tasks, policy, |conn, task| {
+            executed.push((conn.name.clone(), task.name.clone()));
+        });
+
+        assert_eq!(
+            executed,
+            vec![
+                ("failed".to_string(), "update".to_string()),
+                ("healthy".to_string(), "update".to_string()),
+            ]
+        );
     }
 }

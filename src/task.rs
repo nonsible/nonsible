@@ -1,8 +1,10 @@
 mod loader;
+mod ui;
 
-use prettytable::{Cell, Row, Table};
 use serde::de::{self, Deserializer};
 use serde::{Deserialize, Serialize};
+
+pub use loader::TaskLoadError;
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct Task {
@@ -96,49 +98,25 @@ impl std::fmt::Display for TaskType {
 }
 
 impl Task {
-    pub fn list_task(tasks: &mut Vec<Task>) {
-        let mut table = Table::new();
-
-        table.add_row(prettytable::row![H4cb -> "TASKS"]);
-        table.add_row(prettytable::row![cb -> "NAME", cb -> "TASK", cb -> "PACKAGE", cb -> "MATCH LABELS"]);
-
-        if !tasks.is_empty() {
-            for order_task in tasks {
-                table.add_row(Row::new(vec![
-                    Cell::new(&order_task.name),
-                    Cell::new(&order_task.task.to_string()),
-                    Cell::new(&order_task.package),
-                    Cell::new(&representing_matchlabels_as_string(&order_task.matchlabels)),
-                ]));
-            }
-        } else {
-            table.add_row(Row::new(vec![
-                Cell::new("exampleName"),
-                Cell::new("Install"),
-                Cell::new("tree"),
-                Cell::new("prod"),
-            ]));
-        }
-
-        table.printstd();
+    pub fn list_task(tasks: &[Task]) {
+        ui::list_task(tasks);
     }
 
-    pub fn load_tasks_from_file(task_yaml: &str) -> Result<Vec<Task>, String> {
+    pub fn load_tasks_from_file(task_yaml: &str) -> Result<Vec<Task>, TaskLoadError> {
         loader::load_tasks_from_file(task_yaml)
     }
 
-    fn parse_tasks_yaml(yaml_string: &str, base_dir: &std::path::Path) -> Result<Vec<Task>, String> {
+    #[cfg(test)]
+    fn parse_tasks_yaml(yaml_string: &str, base_dir: &std::path::Path) -> Result<Vec<Task>, TaskLoadError> {
         loader::parse_tasks_yaml(yaml_string, base_dir)
     }
 }
 
-fn representing_matchlabels_as_string(vector: &[String]) -> String {
-    vector.join(", ")
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{Task, TaskType};
+    use super::{Task, TaskLoadError, TaskType};
+    #[cfg(unix)]
+    use std::os::unix::fs::symlink;
     use std::fs;
     use std::path::Path;
     use std::time::{SystemTime, UNIX_EPOCH};
@@ -182,7 +160,7 @@ mod tests {
 "#;
 
         let error = Task::parse_tasks_yaml(yaml, Path::new(".")).unwrap_err();
-        assert!(error.contains("No valid tasks found"));
+        assert!(matches!(error, TaskLoadError::NoValidTasks));
     }
 
     #[test]
@@ -240,7 +218,41 @@ mod tests {
         fs::write(&second, "- name: include first\n  task: Include\n  include: first.yml\n").unwrap();
 
         let error = Task::load_tasks_from_file(first.to_str().unwrap()).unwrap_err();
-        assert!(error.contains("include cycle"));
+        assert!(matches!(error, TaskLoadError::IncludeCycle(_)));
+
+        let _ = fs::remove_dir_all(base_dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn load_tasks_from_file_resolves_includes_relative_to_symlink_path() {
+        let unique = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let base_dir = std::env::temp_dir().join(format!("nonsible-task-symlink-{unique}"));
+        let real_dir = base_dir.join("real");
+        let alias_dir = base_dir.join("alias");
+        fs::create_dir_all(&real_dir).unwrap();
+        fs::create_dir_all(&alias_dir).unwrap();
+
+        let real_root = real_dir.join("root.yml");
+        let alias_root = alias_dir.join("root.yml");
+        let alias_include = alias_dir.join("included.yml");
+
+        fs::write(
+            &real_root,
+            "- name: Include tasks\n  task: Include\n  include: included.yml\n",
+        )
+        .unwrap();
+        fs::write(
+            &alias_include,
+            "- name: Install tree\n  task: Install\n  package: tree\n",
+        )
+        .unwrap();
+        symlink(&real_root, &alias_root).unwrap();
+
+        let tasks = Task::load_tasks_from_file(alias_root.to_str().unwrap()).expect("tasks should parse");
+
+        assert_eq!(tasks.len(), 1);
+        assert_eq!(tasks[0].name, "Install tree");
 
         let _ = fs::remove_dir_all(base_dir);
     }
