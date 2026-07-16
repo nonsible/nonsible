@@ -1,30 +1,44 @@
-mod task;
+mod executor;
+mod transport;
 mod utils;
-use crate::task::Task;
-use crate::task::TaskType;
 
+use crate::task::Task;
 use colored::Colorize;
 use prettytable::{Cell, Row, Table};
 use rpassword::read_password;
 use serde::{Deserialize, Serialize};
 use serde_yaml::Value;
-use std::fs::File;
+use std::fs;
 use std::io;
-use std::io::Read;
 use std::io::Write;
 use std::net::Ipv4Addr;
-use std::process::Command;
+use std::path::Path;
 
-#[derive(Serialize, Deserialize, Debug)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct Connection {
-    ip: Ipv4Addr,
-    username: String,
+    pub ip: Ipv4Addr,
+    pub username: String,
+    pub name: String,
+    pub status: bool,
+    pub sudo: bool,
+    pub sudo_password: String,
+    pub os: utils::OsFamily,
+    pub pem: String,
+    pub labels: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ConnectionInput {
     name: String,
-    status: bool,
+    username: String,
+    ip: String,
+    #[serde(default)]
     sudo: bool,
+    #[serde(default, deserialize_with = "deserialize_string_or_default")]
     sudo_password: String,
-    os: String,
+    #[serde(default, deserialize_with = "deserialize_string_or_default")]
     pem: String,
+    #[serde(default)]
     labels: Vec<String>,
 }
 
@@ -51,12 +65,12 @@ impl Connection {
         let mut r_pemfile: String = String::new();
         let _ = stdin.read_line(&mut r_pemfile);
 
-        let pemfile = if r_pemfile.trim().to_uppercase() == "Y" {
+        let pemfile = if r_pemfile.trim().eq_ignore_ascii_case("y") {
             println!("Pem file: ");
             std::io::stdout().flush().unwrap();
             read_password().unwrap()
         } else {
-            String::from("")
+            String::new()
         };
 
         println!("Sudo? y/n: ");
@@ -65,64 +79,61 @@ impl Connection {
 
         let sudo = r_sudo.trim().eq_ignore_ascii_case("y");
 
-        let sudo_password = if r_sudo.trim().to_uppercase() == "Y" {
-            println!("Type the root password: ");
+        let sudo_password = if sudo {
+            println!("Type the root password (leave empty if sudo does not require password): ");
             std::io::stdout().flush().unwrap();
             read_password().unwrap()
         } else {
-            String::from("")
+            String::new()
         };
 
         println!("Adding labels? y/n: ");
         let mut res_labels: String = String::new();
         let _ = stdin.read_line(&mut res_labels);
 
-        let labels = if res_labels.trim().to_uppercase() == "Y" {
+        let labels = if res_labels.trim().eq_ignore_ascii_case("y") {
             println!("Add the labels separating by commas");
             println!("E.g: label1,label2,label3");
             let mut prev_labels = String::new();
             let _ = stdin.read_line(&mut prev_labels);
 
-            let split_labels: Vec<String> = prev_labels
-                .split(",")
+            prev_labels
+                .split(',')
                 .map(|s| s.trim().to_string())
-                .collect();
-            split_labels
+                .filter(|s| !s.is_empty())
+                .collect()
         } else {
-            let split_labels: Vec<String> = vec![];
-            split_labels
+            vec![]
         };
 
-        let conn: Connection = Connection {
+        Connection {
             ip: ip_adress,
             username,
             name,
             status: false,
-            os: "Unknown".to_string(),
+            os: utils::OsFamily::Unknown("Unknown".to_string()),
             sudo,
             sudo_password,
             pem: pemfile,
             labels,
-        };
-        conn
+        }
     }
 
     pub fn list_connection(connections: &mut Vec<Connection>) {
         let mut table = Table::new();
 
         table.add_row(prettytable::row![H5cb -> "TARGETS"]);
-        table
-            .add_row(prettytable::row![cb -> "NAME", cb -> "CONNECTION", cb -> "SUDO", cb -> "OS", cb -> "LABELS"]);
+        table.add_row(prettytable::row![cb -> "NAME", cb -> "CONNECTION", cb -> "SUDO", cb -> "OS", cb -> "LABELS"]);
 
         if !connections.is_empty() {
             for conn in connections {
-                let connection = conn.username.clone() + "@" + &conn.ip.to_string();
+                let connection = transport::ssh_target(conn);
                 table.add_row(Row::new(vec![
                     Cell::new(&conn.name),
                     Cell::new(&connection),
                     Cell::new(&conn.sudo.to_string()),
-                    Cell::new(&conn.os),
-                    Cell::new(&utils::representing_labels_as_string(conn.labels.clone())),
+                    Cell::new(&conn.os.to_string()),
+                    Cell::new(&utils::representing_labels_as_string(&conn.labels)),
                 ]));
             }
         } else {
@@ -140,39 +151,16 @@ impl Connection {
 
     pub fn test_connection(connections: &mut Vec<Connection>) {
         for conn in connections {
-            let built_ssh = conn.username.clone() + "@" + &conn.ip.to_string();
-            let os_info = "grep '^PRETTY_NAME' /etc/os-release";
-            let skip_fingerprint_check = "-o StrictHostKeyChecking=no";
-
-            let test = if conn.pem.is_empty() {
-                Command::new("ssh")
-                    .args([&built_ssh, skip_fingerprint_check, os_info])
-                    .output()
-                    .unwrap()
-            } else {
-                Command::new("ssh")
-                    .args([
-                        "-i",
-                        conn.pem.as_str(),
-                        &built_ssh,
-                        skip_fingerprint_check,
-                        os_info,
-                    ])
-                    .output()
-                    .unwrap()
-            };
-
-            let data_parsed = utils::parse_os(String::from_utf8_lossy(&test.stdout).to_string());
-
-            match test.status.code() {
-                Some(0) => {
+            match executor::detect_os(conn) {
+                Ok(os_family) => {
                     println!("Connection to {} succeeded", conn.name.green());
                     conn.status = true;
-                    conn.os = data_parsed;
+                    conn.os = os_family;
                 }
-                _ => {
-                    println!("Error connecting to {}", conn.name.red());
-                    conn.os = "Connection failed!".to_string();
+                Err(error) => {
+                    println!("Error connecting to {}: {}", conn.name.red(), error);
+                    conn.status = false;
+                    conn.os = utils::OsFamily::Unknown("Connection failed!".to_string());
                 }
             }
         }
@@ -180,322 +168,368 @@ impl Connection {
 
     pub fn install_package_no_tty(
         connections: &mut Vec<Connection>,
-        packages: &mut Vec<Task>,
-        args: &Vec<String>,
+        tasks: &mut Vec<Task>,
+        args: &[String],
     ) {
+        let policy = execution_policy(args);
+
         for conn in connections {
-            // Breaks the loop if a connection fails
-            if conn.os == "Connection failed!".to_string() {
-                // Forces the installs if a connection fails
-                if args.contains(&"--force".to_string()) {
-                } else {
-                    let warning_red = "  WARNING!!".to_string();
-                    println!("\n{}", warning_red.red());
-                    println!("A connection failed!");
-                    println!("You can keep running Nonsible anyways using the argument --force \n");
-                    return;
-                }
+            if !conn.status && policy.stop_on_failure {
+                print_connection_failure_hint("--force");
+                return;
             }
-            for package in &mut *packages {
-                // Skips the processes on the failed connections
-                if conn.os == "Connection failed!".to_string() {
-                    if args.contains(&"--continueonerror".to_string()) {
-                    } else {
-                        let warning_red = "  WARNING!!".to_string();
-                        println!("\n{}", warning_red.red());
-                        println!("A connection failed!");
-                        println!("Nonsible wont do any task on failed connections");
-                        println!(
-                            "You can keep running the tasks anyways using the argument --continueonerror \n"
-                        );
-                        break;
-                    }
+
+            if !conn.status && policy.skip_failed_connections {
+                print_connection_skip_hint();
+                continue;
+            }
+
+            for task in tasks.iter() {
+                if !conn.should_run_task(task) {
+                    continue;
                 }
-                for label in &conn.labels {
-                    if package.matchlabels.contains(&label) || package.matchlabels.len() == 0 {
-                        let sudo = utils::parse_sudo(conn.sudo);
-                        let built_ssh = conn.username.clone() + "@" + &conn.ip.to_string();
 
-                        let repo = if package.task == TaskType::Install {
-                            utils::install_process(&conn.os)
-                        } else if package.task == TaskType::Run {
-                            let sudo = utils::parse_sudo(conn.sudo);
-                            let built_ssh = conn.username.clone() + "@" + &conn.ip.to_string();
-                            let pass_command = "echo '".to_owned() + &conn.sudo_password + "' | ";
-                            let command = sudo + " -S " + &package.command;
-
-                            let install = if conn.pem.is_empty() {
-                                Command::new("ssh")
-                                    .args([&built_ssh, &pass_command, &command])
-                                    .output()
-                                    .unwrap()
-                            } else {
-                                Command::new("ssh")
-                                    .args([
-                                        "-i",
-                                        conn.pem.as_str(),
-                                        &built_ssh,
-                                        &pass_command,
-                                        &command,
-                                    ])
-                                    .output()
-                                    .unwrap()
-                            };
-
-                            // Just for debug the installation
-                            if args.contains(&"--no-color".to_string()) {
-                                println!("{:?}", install);
-                            }
-
-                            match install.status.code() {
-                                Some(0) => println!(
-                                    "{} succeessfully processsed on {}",
-                                    package.name.green(),
-                                    conn.name.green()
-                                ),
-                                _ => {
-                                    println!("{} failed on {}", package.name.red(), conn.name.red())
-                                }
-                            }
-
-                            continue;
-                        } else if package.task == TaskType::Uninstall {
-                            utils::uninstall_process(&conn.os)
-                        } else if package.task == TaskType::UpdateAll {
-                            utils::update_all_process(&conn.os)
-                        } else if package.task == TaskType::UpgradeAll {
-                            utils::upgrade_all_process(&conn.os)
-                        } else if package.task == TaskType::CopyToRemote {
-                            let scp = utils::copy_to_remote_string(
-                                conn.username.to_string(),
-                                conn.ip.to_string(),
-                                package.dst_file.to_string(),
-                            );
-
-                            let copy_to_remote = if conn.pem.is_empty() {
-                                Command::new("scp")
-                                    .arg("-r")
-                                    .arg(&package.src_file)
-                                    .arg(scp)
-                                    .output()
-                                    .unwrap()
-                            } else {
-                                Command::new("scp")
-                                    .arg("-i")
-                                    .arg(&conn.pem)
-                                    .arg("-r")
-                                    .arg(&package.src_file)
-                                    .arg(scp)
-                                    .output()
-                                    .unwrap()
-                            };
-
-                            // let copy_to_remote = Command::new("scp").arg(scp).output().unwrap();
-
-                            match copy_to_remote.status.code() {
-                                Some(0) => println!(
-                                    "{} succesfully processed on {}",
-                                    package.name.green(),
-                                    conn.name.green()
-                                ),
-                                _ => {
-                                    println!("{} failed on {}", package.name.red(), conn.name.red())
-                                }
-                            }
-                            println!("{:?}", copy_to_remote);
-
-                            continue;
-                        } else {
-                            utils::install_process(&conn.os)
-                        };
-
-                        let pass_command = "echo '".to_owned() + &conn.sudo_password + "' | ";
-                        let command = sudo + " -S " + &repo + &package.package.trim() + " -y ";
-
-                        let install = if conn.pem.is_empty() {
-                            Command::new("ssh")
-                                .args([&built_ssh, &pass_command, &command])
-                                .output()
-                                .unwrap()
-                        } else {
-                            Command::new("ssh")
-                                .args([
-                                    "-i",
-                                    conn.pem.as_str(),
-                                    &built_ssh,
-                                    &pass_command,
-                                    &command,
-                                ])
-                                .output()
-                                .unwrap()
-                        };
-
-                        // Just for debug the installation
-                        if args.contains(&"--no-color".to_string()) {
-                            println!("{:?}", install);
-                        }
-
-                        match install.status.code() {
-                            Some(0) => println!(
-                                "{} succesfully processed on {}",
-                                package.name.green(),
-                                conn.name.green()
-                            ),
-                            _ => println!("{} failed on {}", package.name.red(), conn.name.red()),
-                        }
-                        break;
-                    }
+                match executor::execute_task(conn, task) {
+                    Ok(output) => print_task_result(task.name.as_str(), conn, &output, policy.debug_output),
+                    Err(error) => println!("{} failed on {}: {}", task.name.red(), conn.name.red(), error),
                 }
             }
         }
     }
 
-    pub fn install_package(connection: &mut Vec<Connection>) {
-        let stdin = io::stdin();
-        let mut package = String::new();
-        println!("Name of the package to install: ");
-        let _ = stdin.read_line(&mut package);
+    pub fn install_package(connections: &mut Vec<Connection>) {
+        let package = prompt_for_package_name();
 
-        for conn in connection {
-            let sudo = utils::parse_sudo(conn.sudo);
-            let built_ssh = conn.username.clone() + "@" + &conn.ip.to_string();
-            let repo = utils::install_process(&conn.os);
-            let pass_command = "echo '".to_owned() + &conn.sudo_password + "' | ";
-            let command = sudo + " -S " + &repo + &package.trim() + " -y ";
+        for conn in connections {
+            match executor::run_package_action(conn, utils::PackageAction::Install, package.trim()) {
+                Ok(output) => print_simple_result("Installation", conn, &output),
+                Err(error) => println!("Installation failed on {}: {}", conn.name.red(), error),
+            }
+        }
+    }
 
-            let install = if conn.pem.is_empty() {
-                Command::new("ssh")
-                    .args([&built_ssh, &pass_command, &command])
-                    .output()
-                    .unwrap()
-            } else {
-                Command::new("ssh")
-                    .args(["-i", conn.pem.as_str(), &built_ssh, &pass_command, &command])
-                    .output()
-                    .unwrap()
+    pub fn uninstall_package(connections: &mut Vec<Connection>) {
+        let package = prompt_for_package_name();
+
+        for conn in connections {
+            match executor::run_package_action(conn, utils::PackageAction::Uninstall, package.trim()) {
+                Ok(output) => print_simple_result("Uninstallation", conn, &output),
+                Err(error) => println!("Uninstallation failed on {}: {}", conn.name.red(), error),
+            }
+        }
+    }
+
+    pub fn load_targets_from_file(host_file: &str) -> Result<Vec<Connection>, String> {
+        let yaml_string = fs::read_to_string(host_file)
+            .map_err(|error| format!("Couldn't read hosts file {host_file}: {error}"))?;
+
+        let base_dir = Path::new(host_file).parent().unwrap_or_else(|| Path::new("."));
+        Self::parse_targets_yaml(&yaml_string, base_dir)
+    }
+
+    fn parse_targets_yaml(yaml_string: &str, base_dir: &Path) -> Result<Vec<Connection>, String> {
+        let entries: Vec<Value> = serde_yaml::from_str(yaml_string)
+            .map_err(|error| format!("Couldn't deserialize the YAML file: {error}"))?;
+
+        let mut connections = Vec::new();
+        let mut skipped = 0usize;
+
+        for (index, entry) in entries.into_iter().enumerate() {
+            let input: ConnectionInput = match serde_yaml::from_value(entry) {
+                Ok(input) => input,
+                Err(error) => {
+                    eprintln!("Skipping invalid target entry #{}: {}", index + 1, error);
+                    skipped += 1;
+                    continue;
+                }
             };
 
-            // Just for debug the installation
-            // println!("{:?}", install);
+            let connection: Result<Connection, String> = (|| {
+                let ip = input
+                    .ip
+                    .trim()
+                    .parse()
+                    .map_err(|error| format!("Invalid IP '{}' for '{}': {error}", input.ip, input.name))?;
 
-            match install.status.code() {
-                Some(0) => println!("Installation succeeded on {}", conn.name.green()),
-                _ => println!("Installation failed on {}", conn.name.red()),
-            }
-        }
-    }
+                let pem = transport::validate_pem_path(base_dir, &input.pem)?;
 
-    pub fn uninstall_package(connection: &mut Vec<Connection>) {
-        let stdin = io::stdin();
-        let mut package = String::new();
-        println!("Name of the package to install: ");
-        let _ = stdin.read_line(&mut package);
-
-        for conn in connection {
-            let sudo = utils::parse_sudo(conn.sudo);
-            let built_ssh = conn.username.clone() + "@" + &conn.ip.to_string();
-            let repo = utils::uninstall_process(&conn.os);
-            let pass_command = "echo '".to_owned() + &conn.sudo_password + "' | ";
-            let command = sudo + " -S " + &repo + &package.trim() + " -y ";
-
-            let install = if conn.pem.is_empty() {
-                Command::new("ssh")
-                    .args([&built_ssh, &pass_command, &command])
-                    .output()
-                    .unwrap()
-            } else {
-                Command::new("ssh")
-                    .args(["-i", conn.pem.as_str(), &built_ssh, &pass_command, &command])
-                    .output()
-                    .unwrap()
-            };
-
-            // Just for debug the uninstallation
-            // println!("{:?}", install);
-
-            match install.status.code() {
-                Some(0) => println!("Package removed on {}", conn.name.green()),
-                _ => println!("Uninstallation failed on {}", conn.name.red()),
-            }
-        }
-    }
-
-    pub fn read_target(host_file: String) -> Vec<Connection> {
-        // Reads the YAML hosts file
-        let mut file = File::open(host_file).expect("Couldn't open the file");
-
-        // Reads the yaml and parses it to an String
-        let mut yaml_string = String::new();
-        file.read_to_string(&mut yaml_string)
-            .expect("Couldn't read the file");
-
-        // Deserializes the YAML file to a generic
-        let yaml_value: Value =
-            serde_yaml::from_str(&yaml_string).expect("Couldn't deserialize the YAML file");
-
-        // Initializes a vector to store connections
-        let mut connections: Vec<Connection> = Vec::new();
-
-        // Gets the data from the YAML hosts file
-        if let Some(connetions_yaml) = yaml_value.as_sequence() {
-            for connection_yaml in connetions_yaml {
-                let name = match connection_yaml["name"].as_str() {
-                    Some(name) => name.to_string(),
-                    None => {
-                        println!("You have to set a name!");
-                        continue;
-                    }
-                };
-                let username = match connection_yaml["username"].as_str() {
-                    Some(username) => username.to_string(),
-                    None => {
-                        println!("You have to set a username!");
-                        continue;
-                    }
-                };
-                let ip = match connection_yaml["ip"].as_str() {
-                    Some(ip) => ip.to_string(),
-                    None => {
-                        println!("You have to set an IP!");
-                        continue;
-                    }
-                };
-                let sudo = match connection_yaml["sudo"].as_bool() {
-                    Some(sudo) => sudo,
-                    None => false,
-                };
-                let pem = match connection_yaml["pem"].as_str() {
-                    Some(pem) => pem.to_string(),
-                    None => "".to_string(),
-                };
-                let sudo_password = match connection_yaml["sudo_password"].as_str() {
-                    Some(sudo_password) => sudo_password.to_string(),
-                    None => String::new(),
-                };
-
-                let labels = match connection_yaml["labels"].as_sequence() {
-                    Some(labels_yaml) => labels_yaml
-                        .iter()
-                        .map(|label| label.as_str().unwrap_or_default().to_string())
-                        .collect(),
-                    None => Vec::new(),
-                };
-
-                let connection = Connection {
-                    name,
-                    username,
-                    ip: ip.trim().parse().expect("Parse failed"),
-                    sudo,
+                Ok(Connection {
+                    name: input.name,
+                    username: input.username,
+                    ip,
+                    sudo: input.sudo,
                     status: false,
-                    os: "Unknown".trim().to_string(),
-                    sudo_password,
+                    os: utils::OsFamily::Unknown("Unknown".to_string()),
+                    sudo_password: input.sudo_password,
                     pem,
-                    labels,
-                };
+                    labels: input.labels,
+                })
+            })();
 
-                connections.push(connection);
+            match connection {
+                Ok(connection) => connections.push(connection),
+                Err(error) => {
+                    eprintln!("Skipping target entry #{}: {}", index + 1, error);
+                    skipped += 1;
+                }
             }
         }
-        connections
+
+        if connections.is_empty() && skipped > 0 {
+            Err("No valid targets found in YAML file".to_string())
+        } else {
+            Ok(connections)
+        }
+    }
+
+    fn should_run_task(&self, task: &Task) -> bool {
+        task.label_filters.iter().all(|filter_group| {
+            filter_group.is_empty()
+                || self
+                    .labels
+                    .iter()
+                    .any(|label| filter_group.iter().any(|task_label| task_label == label))
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct ExecutionPolicy {
+    stop_on_failure: bool,
+    skip_failed_connections: bool,
+    debug_output: bool,
+}
+
+fn deserialize_string_or_default<'de, D>(deserializer: D) -> Result<String, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Ok(Option::<String>::deserialize(deserializer)?.unwrap_or_default())
+}
+
+fn execution_policy(args: &[String]) -> ExecutionPolicy {
+    let force = args.iter().any(|arg| arg == "--force");
+    let continue_on_error = args.iter().any(|arg| arg == "--continueonerror");
+    let debug_output = args.iter().any(|arg| arg == "--debug-output");
+
+    ExecutionPolicy {
+        stop_on_failure: !force && !continue_on_error,
+        skip_failed_connections: !continue_on_error,
+        debug_output,
+    }
+}
+
+fn prompt_for_package_name() -> String {
+    let stdin = io::stdin();
+    let mut package = String::new();
+    println!("Name of the package to install: ");
+    let _ = stdin.read_line(&mut package);
+    package
+}
+
+fn print_connection_failure_hint(force_flag: &str) {
+    let warning_red = "  WARNING!!".to_string();
+    println!("\n{}", warning_red.red());
+    println!("A connection failed!");
+    println!("You can keep running Nonsible anyways using the argument {force_flag} \n");
+}
+
+fn print_connection_skip_hint() {
+    let warning_red = "  WARNING!!".to_string();
+    println!("\n{}", warning_red.red());
+    println!("A connection failed!");
+    println!("Nonsible wont do any task on failed connections");
+    println!("You can keep running the tasks anyways using the argument --continueonerror \n");
+}
+
+fn print_task_result(task_name: &str, connection: &Connection, output: &std::process::Output, debug_output: bool) {
+    if output.status.success() {
+        println!("{} succesfully processed on {}", task_name.green(), connection.name.green());
+        return;
+    }
+
+    println!("{} failed on {}", task_name.red(), connection.name.red());
+    if debug_output {
+        let summary = transport::summarize_process_output(output);
+        if !summary.is_empty() {
+            println!("  {}", summary);
+        }
+    }
+}
+
+fn print_simple_result(action: &str, connection: &Connection, output: &std::process::Output) {
+    if output.status.success() {
+        println!("{} succeeded on {}", action, connection.name.green());
+    } else {
+        let _ = output;
+        println!("{} failed on {}", action, connection.name.red());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{execution_policy, Connection};
+    use crate::connection::utils::OsFamily;
+    use crate::task::{Task, TaskType};
+    use std::fs;
+    use std::path::Path;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn parse_targets_yaml_uses_defaults() {
+        let yaml = r#"
+- name: web-1
+  username: ubuntu
+  ip: 127.0.0.1
+"#;
+
+        let connections = Connection::parse_targets_yaml(yaml, Path::new(".")).expect("targets should parse");
+
+        assert_eq!(connections.len(), 1);
+        assert!(!connections[0].sudo);
+        assert_eq!(connections[0].labels, Vec::<String>::new());
+        assert_eq!(connections[0].os, OsFamily::Unknown("Unknown".to_string()));
+    }
+
+    #[test]
+    fn parse_targets_yaml_rejects_invalid_ip() {
+        let yaml = r#"
+- name: web-1
+  username: ubuntu
+  ip: not-an-ip
+"#;
+
+        let error = Connection::parse_targets_yaml(yaml, Path::new(".")).unwrap_err();
+        assert!(error.contains("No valid targets found"));
+    }
+
+    #[test]
+    fn parse_targets_yaml_rejects_missing_pem() {
+        let unique = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let base_dir = std::env::temp_dir().join(format!("nonsible-targets-{unique}"));
+        fs::create_dir_all(&base_dir).unwrap();
+        let yaml = r#"
+- name: web-1
+  username: ubuntu
+  ip: 127.0.0.1
+  pem: ./missing.pem
+"#;
+
+        let error = Connection::parse_targets_yaml(yaml, &base_dir).unwrap_err();
+        assert!(error.contains("No valid targets found"));
+
+        let _ = fs::remove_dir_all(base_dir);
+    }
+
+    #[test]
+    fn parse_targets_yaml_resolves_relative_pem_paths() {
+        let unique = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let base_dir = std::env::temp_dir().join(format!("nonsible-targets-pem-{unique}"));
+        fs::create_dir_all(&base_dir).unwrap();
+        let pem_path = base_dir.join("test.pem");
+        fs::write(&pem_path, "pem").unwrap();
+
+        let yaml = r#"
+- name: web-1
+  username: ubuntu
+  ip: 127.0.0.1
+  pem: ./test.pem
+"#;
+
+        let connections = Connection::parse_targets_yaml(yaml, &base_dir).expect("targets should parse");
+        assert_eq!(connections[0].pem, pem_path.to_string_lossy().to_string());
+
+        let _ = fs::remove_dir_all(base_dir);
+    }
+
+    #[test]
+    fn parse_targets_yaml_keeps_valid_entries_when_one_is_invalid() {
+        let yaml = r#"
+- name: invalid
+  username: ubuntu
+  ip: invalid-ip
+- name: valid
+  username: ubuntu
+  ip: 127.0.0.1
+"#;
+
+        let connections = Connection::parse_targets_yaml(yaml, Path::new(".")).expect("valid targets should remain");
+        assert_eq!(connections.len(), 1);
+        assert_eq!(connections[0].name, "valid");
+    }
+
+    #[test]
+    fn should_run_task_without_match_labels() {
+        let connection = Connection {
+            ip: "127.0.0.1".parse().unwrap(),
+            username: "ubuntu".to_string(),
+            name: "web-1".to_string(),
+            status: true,
+            sudo: false,
+            sudo_password: String::new(),
+            os: OsFamily::Debian,
+            pem: String::new(),
+            labels: Vec::new(),
+        };
+
+        let task = Task {
+            name: "update".to_string(),
+            task: TaskType::UpdateAll,
+            command: String::new(),
+            package: String::new(),
+            src_file: String::new(),
+            dst_file: String::new(),
+            matchlabels: Vec::new(),
+            include: None,
+            label_filters: Vec::new(),
+        };
+
+        assert!(connection.should_run_task(&task));
+    }
+
+    #[test]
+    fn should_run_task_with_matching_labels() {
+        let connection = Connection {
+            ip: "127.0.0.1".parse().unwrap(),
+            username: "ubuntu".to_string(),
+            name: "web-1".to_string(),
+            status: true,
+            sudo: false,
+            sudo_password: String::new(),
+            os: OsFamily::Debian,
+            pem: String::new(),
+            labels: vec!["prod".to_string()],
+        };
+
+        let task = Task {
+            name: "update".to_string(),
+            task: TaskType::UpdateAll,
+            command: String::new(),
+            package: String::new(),
+            src_file: String::new(),
+            dst_file: String::new(),
+            matchlabels: vec!["prod".to_string()],
+            include: None,
+            label_filters: vec![vec!["prod".to_string()]],
+        };
+
+        assert!(connection.should_run_task(&task));
+    }
+
+    #[test]
+    fn continue_on_error_overrides_stop_on_failure() {
+        let args = vec!["nonsible".to_string(), "--continueonerror".to_string()];
+        let policy = execution_policy(&args);
+
+        assert!(!policy.stop_on_failure);
+        assert!(!policy.skip_failed_connections);
+    }
+
+    #[test]
+    fn debug_output_requires_explicit_flag() {
+        let args = vec!["nonsible".to_string(), "--no-color".to_string()];
+        let policy = execution_policy(&args);
+
+        assert!(!policy.debug_output);
     }
 }

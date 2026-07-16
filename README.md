@@ -30,11 +30,11 @@ On several occasions, I have encountered the problem that I couldn't install _pi
 
 Usage types are _completely interactive_, _semi-interactive_, and _unattended_.
 
--   **Interactive** (Without any arguments): In the interactive way, we need to manually add the connections, although we can open a YAML file of tasks. This way of running Nonsible is very useful when the task you need to perform is simple or occasional.
+-   **Interactive** (Without any arguments): In the interactive way, we need to manually add the connections, although we can open a YAML file of tasks. When a declarative task run starts, Nonsible tests the loaded connections first. This way of running Nonsible is very useful when the task you need to perform is simple or occasional.
 
 -   **Semi-Interactive** (With one argument): The argument we add will be a YAML file of targets (connections). The idea is to load multiple connections, as it can be the most tedious task to perform, and from there, we can install either imperatively or declaratively. It's interesting because we can see in the table the added connections and their details, ideal for checking if all the data is as desired.
 
--   **Unattended** (With two or more arguments): It is the perfect methodology for creating automation in a CI/CD pipeline. The first argument would be a YAML file of targets (connections), and the second would be the YAML file of tasks. This way of using the script will take care of performing the operating system test and following step by step all the tasks indicated in the YAML file of tasks.
+-   **Unattended** (With two or more arguments): It is the perfect methodology for creating automation in a CI/CD pipeline. The first argument would be a YAML file of targets (connections), and the second would be the YAML file of tasks. This mode reads `/etc/os-release`, detects the remote OS family, tests the loaded connections first, expands any `Include` entries while parsing the task YAML, and then runs the resulting tasks step by step.
 
 ## YAML examples
 
@@ -60,7 +60,7 @@ Usage types are _completely interactive_, _semi-interactive_, and _unattended_.
     - tree
 ```
 
--   Tasks YAML: In this YAML we define the tasks as an array.
+-   Tasks YAML: In this YAML we define the tasks as an array. The `package` field accepts one package or several whitespace-separated tokens, so you can pass package names and flags together.
 
 ```yaml
 # Install a package, introducing it's name
@@ -123,9 +123,20 @@ This allow you to filtering the execution of tasks.
 - --help or -h: Print inline help.
 - --force: Runs Nonsible even if a connection is failed. The failed connection's tasks wont be executed.
 - --continueonerror: Runs Nonsible even if a connection is failed, and executes every task on failed connections too.
-- --no-color: Print information about the tasks, CAREFUL! This argument maybe print sensible data.
+- --no-color: Disable ANSI colors in the output.
+- --debug-output: Print stdout/stderr summaries when a remote command fails.
 
-I will soon provide documentation with all the types of tasks that can be performed, and we will implement more tasks that I believe are necessary.
+## Implementation notes
+- Task YAML is parsed with typed task names and stricter validation.
+- Target and task loaders skip invalid entries one by one and keep the valid ones. They only fail when nothing usable remains.
+- `Include` is expanded during parsing, so included tasks run directly instead of being treated like a normal task. Include cycles still fail with an error.
+- OS detection reads `/etc/os-release`, uses `ID` and `ID_LIKE`, and maps hosts to Debian, RedHat, Arch, or Suse families.
+- Automated tests cover YAML parsing, include expansion, OS detection, and SSH command handling.
+- When sudo is enabled, the password is sent through SSH stdin instead of being embedded in the command line. For automation, passwordless sudo is still the preferred setup.
+- Connection handling is split across smaller modules, and target loading resolves relative PEM paths from the YAML file before building each connection.
+- SSH and SCP use `StrictHostKeyChecking=accept-new`.
+- The release workflow runs on `v*` tags, runs `cargo test --locked`, builds the release binary, and publishes it.
+- The dependency set is smaller now; `regex` and `clearscreen` are no longer used.
 
 ## Github Action
 
@@ -133,13 +144,17 @@ Nonsible can also be executed through a Github Actions workflow. Here we have an
 
 It's important to change the permissions of the SSH keys using `chmod 400`, as shown in the example.
 
+Relative PEM paths are resolved from the YAML file location before permissions are changed, so keys next to the target file work the same way as keys decoded from a secret.
+
+The action skips a PEM path that does not exist instead of stopping before Nonsible runs. It also keeps the YAML path and resolved PEM paths quoted, which helps when filenames include spaces.
+
 ```yaml
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
     - name: Checkout del código
-      uses: actions/checkout@v3
+      uses: actions/checkout@v4
 
     - name: Chmod the keys
       run: |
@@ -156,6 +171,7 @@ jobs:
         continueonerror: false
         force: true
         nocolor: false
+        debugoutput: false
 ```
 
 ---
@@ -186,9 +202,9 @@ Los tipos de uso son _completamente interactiva_, _semi interactiva_ y _desatend
 
 - Interactiva (Sin ningún argumento): En la manera interactiva tenemos que añadir nosotros las conexiones manualmente, aunque sí que podemos abrir un archivo YAML de tareas. Esta manera de ejecutar el Nonsible es muy útil cuando la tarea que tienes que realizar es sencilla o puntual.
 
-- Semi-Interactiva (Con un argumento): El argumento que añadimos será un archivo YAML de targets (conexiones). La idea es cargar varias conexiones, ya que puede ser la tarea más tediosa de realizar, y a partir de ahí ya podemos instalar de manera imperativa o declarativa. Es interesante porque podemos ver en la tabla las conexiones agregadas y sus detalles, ideal para comprobar si todos los datos están como deseamos.
+- Semi-Interactiva (Con un argumento): El argumento que añadimos será un archivo YAML de targets (conexiones). La idea es cargar varias conexiones, ya que puede ser la tarea más tediosa de realizar, y a partir de ahí ya podemos instalar de manera imperativa o declarativa. Cuando se lanza un flujo declarativo, Nonsible prueba primero las conexiones cargadas. Es interesante porque podemos ver en la tabla las conexiones agregadas y sus detalles, ideal para comprobar si todos los datos están como deseamos.
 
-- Desatendida (Con dos argumentos): Es la metodología perfecta para crear una automatización en un pipeline de CICD. El primer argumento sería un archvio YAML de targets (conexiones), y el segundo sería el archivo YAML de tareas. Esta manera de usar el script se encargará de realizar el test de sistema operativo, y de seguir paso a paso todas las tareas que se le indiquen en el YAML de tareas.
+- Desatendida (Con dos argumentos): Es la metodología perfecta para crear una automatización en un pipeline de CI/CD. El primer argumento sería un archivo YAML de targets (conexiones), y el segundo sería el archivo YAML de tareas. Este modo lee `/etc/os-release`, detecta la familia del sistema operativo remoto, prueba primero las conexiones cargadas, expande las entradas `Include` durante el parseo del YAML y después ejecuta las tareas resultantes paso a paso.
 
 ## Ejemplos de YAMLs.
 - Target YAML (conexiones): En este YAML vamos a definir los datos de nuestras conexiones. La idea es definirlos a modo de array.
@@ -213,7 +229,7 @@ Los tipos de uso son _completamente interactiva_, _semi interactiva_ y _desatend
     - tree
 ```
 
-- Tasks YAML (tareas): Definimos las tareas que queremos realizar, en el orden deseado. Hay que definir las tareas a modo de array.
+- Tasks YAML (tareas): Definimos las tareas que queremos realizar, en el orden deseado. Hay que definir las tareas a modo de array. El campo `package` acepta un paquete o varios tokens separados por espacios, así que también sirve para pasar flags y nombres de paquete juntos.
 
 ```yaml
 # Instala un paquete, introduciendo su nombre
@@ -276,14 +292,29 @@ Esto te permite filtrar la ejecución de algunas tareas en algunas conexiones.
 - --help or -h: Imprime la ayuda en pantalla.
 - --force: Ejecuta Nonsible incluso de una conexión ha fallado. Las tareas de las conexiones fallidas no serán ejecutadas.
 - --continueonerror: Ejecuta Nonsible incluso si la conexión ha fallado, y tamibén ejecuta todas las tareas de esa conexión fallida.
-- --no-color: Imprime por pantalla información adicional sobre las tareas. ¡CUIDADO! Este argumento puede que imprima información sensible.
+- --no-color: Desactiva los colores ANSI en la salida.
+- --debug-output: Muestra resúmenes de stdout/stderr cuando falla un comando remoto.
 
-Pronto dejaré lista una documentación con todos los tipos de tareas que se pueden realizar, e implementaremos más tareas que yo pienso que son necesarias.
+## Notas de implementación
+- El YAML de tareas ahora se parsea con tipos definidos y validación más estricta.
+- Los loaders de targets y tasks saltan las entradas inválidas una a una y conservan las válidas. Solo fallan si no queda nada utilizable.
+- `Include` se expande durante el parseo, así que las tareas incluidas se ejecutan directamente y no como una tarea normal. Los ciclos de include siguen fallando con error.
+- La detección del sistema operativo lee `/etc/os-release`, usa `ID` y `ID_LIKE`, y mapea el host a las familias Debian, RedHat, Arch o Suse.
+- Hay tests automatizados para el parseo de YAML, la expansión de includes, la detección del sistema operativo y el manejo de comandos SSH.
+- Cuando sudo está activado, la contraseña se envía por stdin a SSH en lugar de incrustarse en la línea de comando. Para automatización, sigue siendo preferible usar sudo sin contraseña.
+- El código de conexiones está repartido en módulos más pequeños, y la carga de targets resuelve las rutas PEM relativas desde el YAML antes de construir cada conexión.
+- SSH y SCP usan `StrictHostKeyChecking=accept-new`.
+- El workflow de release se ejecuta con tags `v*`, corre `cargo test --locked`, compila el binario de release y publica el artefacto.
+- La lista de dependencias es más pequeña; ya no se usan `regex` ni `clearscreen`.
 
 ## Github Action
 Nonsible también se puede ejecutar a través un workflow de Github Actions. Aquí tenemos un ejemplo de ejecución, en el que tengo en un repositorio todos los archivos YAML (El archivo de targets y el de tasks), y también las claves SSH.
 
 Es importante que cambiemos los permisos de las claves SSH, con un `chmod 400` como podemos ver en el ejemplo.
+
+Las rutas PEM relativas se resuelven a partir de la ubicación del YAML antes de cambiar permisos, así que las claves junto al archivo de targets funcionan igual que las que vienen desde un secreto.
+
+Si una ruta PEM no existe, el workflow la salta y sigue con las demás antes de ejecutar Nonsible. También deja entre comillas la ruta del YAML y las rutas PEM resueltas, así que los nombres con espacios se manejan mejor.
 
 ```yaml
 jobs:
@@ -291,7 +322,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
     - name: Checkout del código
-      uses: actions/checkout@v3
+      uses: actions/checkout@v4
 
     - name: Chmod the keys
       run: |
@@ -308,4 +339,5 @@ jobs:
         continueonerror: false
         force: true
         nocolor: false
+        debugoutput: false
 ```

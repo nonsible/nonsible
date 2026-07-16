@@ -1,6 +1,8 @@
 use std::env;
 use std::io;
 
+use colored::control;
+
 mod connection;
 mod task;
 use connection::Connection;
@@ -10,20 +12,24 @@ use task::Task;
 fn main() {
     let args: Vec<String> = env::args().collect();
 
+    if args.iter().any(|arg| arg == "--no-color") {
+        control::set_override(false);
+    }
+
     if args.contains(&"-h".to_string()) || args.contains(&"--help".to_string()) {
         help_argument();
     } else if args.len() >= 3 {
-        let mut connections: Vec<Connection> = Connection::read_target(args[1].to_string());
+        let mut connections: Vec<Connection> = load_connections(&args[1]);
         Connection::test_connection(&mut connections);
         Connection::list_connection(&mut connections);
-        let mut tasks: Vec<Task> = Task::read_tasks(args[2].to_string());
+        let mut tasks: Vec<Task> = load_tasks(&args[2]);
         Task::list_task(&mut tasks);
 
         Connection::install_package_no_tty(&mut connections, &mut tasks, &args);
     } else if args.len() == 2 {
         let stdin = io::stdin();
         println!("This reads the args");
-        let mut connections: Vec<Connection> = Connection::read_target(args[1].to_string());
+        let mut connections: Vec<Connection> = load_connections(&args[1]);
 
         loop {
             // clearscreen::clear().expect("Failed to clear screen");
@@ -50,7 +56,8 @@ fn main() {
                 let mut yaml_task_name = String::new();
                 println!("Type the task YAML file name:");
                 let _ = stdin.read_line(&mut yaml_task_name);
-                let mut tasks: Vec<Task> = Task::read_tasks(yaml_task_name.trim().to_string());
+                let mut tasks: Vec<Task> = load_tasks(yaml_task_name.trim());
+                Connection::test_connection(&mut connections);
                 Connection::install_package_no_tty(&mut connections, &mut tasks, &args);
             } else if option_menu.trim() == "0" {
                 println!("Exiting...");
@@ -93,12 +100,33 @@ fn main() {
                 let mut yaml_task_name = String::new();
                 println!("Type the task YAML file name:");
                 let _ = stdin.read_line(&mut yaml_task_name);
-                let mut tasks: Vec<Task> = Task::read_tasks(yaml_task_name.trim().to_string());
+                let mut tasks: Vec<Task> = load_tasks(yaml_task_name.trim());
+                Connection::test_connection(&mut connections);
                 Connection::install_package_no_tty(&mut connections, &mut tasks, &args);
             } else if option_menu.trim() == "0" {
                 println!("Exiting...");
                 break;
             }
+        }
+    }
+}
+
+fn load_connections(path: &str) -> Vec<Connection> {
+    match Connection::load_targets_from_file(path) {
+        Ok(connections) => connections,
+        Err(error) => {
+            eprintln!("{error}");
+            std::process::exit(1);
+        }
+    }
+}
+
+fn load_tasks(path: &str) -> Vec<Task> {
+    match Task::load_tasks_from_file(path) {
+        Ok(tasks) => tasks,
+        Err(error) => {
+            eprintln!("{error}");
+            std::process::exit(1);
         }
     }
 }
@@ -122,5 +150,6 @@ fn help_argument() {
     println!("Some additional arguments:");
     println!("--force: Runs Nonsible even if a connection is failed. The failed connection's tasks wont be executed.");
     println!("--continueonerror: Runs Nonsible even if a connection is failed, and executes every task on failed connections too.");
-    println!("--no-color: Print information about the tasks, CAREFUL! This argument maybe print sensible data.");
+    println!("--no-color: Disable ANSI colors in the output.");
+    println!("--debug-output: Print stderr/stdout summaries when remote commands fail.");
 }

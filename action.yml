@@ -14,21 +14,24 @@ inputs:
   force:
     description: 'Runs Nonsible even if a connection is failed.'
     required: false
+    default: 'false'
   continueonerror:
     description: "Runs Nonsible even if a connection failed, and executes every task on failed connections too."
     required: false
+    default: 'false'
   nocolor:
-    description: 'Print more information about the tasks, but could print some sensible data.'
+    description: 'Disable ANSI colors in the output.'
     required: false
+    default: 'false'
+  debugoutput:
+    description: 'Print stderr/stdout summaries when remote commands fail.'
+    required: false
+    default: 'false'
 runs:
   using: "composite"
   steps:
-    - name: Clear repository
-      shell: bash
-      run: sudo rm -fr $GITHUB_WORKSPACE && mkdir $GITHUB_WORKSPACE
-
     - name: Checkout del código
-      uses: actions/checkout@v3
+      uses: actions/checkout@v4
 
     - name: Log check
       shell: bash
@@ -41,18 +44,20 @@ runs:
         echo "Setting up arguments"
         args=""
 
-        if [ "${{ inputs.force }}" != false ]; then
+        if [ "${{ inputs.force }}" = 'true' ]; then
           args+=" --force"
         fi
-        if [ "${{ inputs.continueonerror }}" != false ]; then
+        if [ "${{ inputs.continueonerror }}" = 'true' ]; then
           args+=" --continueonerror"
         fi
-        if [ "${{ inputs.nocolor }}" != false ]; then
+        if [ "${{ inputs.nocolor }}" = 'true' ]; then
           args+=" --no-color"
+        fi
+        if [ "${{ inputs.debugoutput }}" = 'true' ]; then
+          args+=" --debug-output"
         fi
 
         echo "setup_args=$args" >> $GITHUB_OUTPUT
-        echo $GITHUB_OUTPUT
 
     - uses: robinraju/release-downloader@v1.8
       with:
@@ -63,31 +68,62 @@ runs:
     - name: chmod ssh-keys
       shell: bash
       run: |
-        if [ "${{ inputs.targetAsSecret }}" == true ]; then
+        if [ "${{ inputs.targetAsSecret }}" = 'true' ]; then
           echo "${{ inputs.targetYAML }}" | base64 --decode > sshkeys.yaml
+          base_dir="$(dirname "$(realpath sshkeys.yaml)")"
           yq eval '.[].pem' sshkeys.yaml | while read -r pem; do
-          echo "Valor de pem: $pem"
-          chmod 600 $pem
+          if [ -n "$pem" ] && [ "$pem" != "null" ]; then
+            case "$pem" in
+              /*) pem_path="$pem" ;;
+              *) pem_path="$base_dir/$pem" ;;
+            esac
+            if [ -f "$pem_path" ]; then
+              chmod 600 "$pem_path"
+            else
+              echo "Skipping missing PEM path: $pem_path"
+            fi
+          fi
           done
         else
+          base_dir="$(dirname "$(realpath "${{ inputs.targetYAML }}")")"
           yq eval '.[].pem' "${{ inputs.targetYAML }}" | while read -r pem; do
-          echo "Valor de pem: $pem"
-          chmod 600 $pem
+          if [ -n "$pem" ] && [ "$pem" != "null" ]; then
+            case "$pem" in
+              /*) pem_path="$pem" ;;
+              *) pem_path="$base_dir/$pem" ;;
+            esac
+            if [ -f "$pem_path" ]; then
+              chmod 600 "$pem_path"
+            else
+              echo "Skipping missing PEM path: $pem_path"
+            fi
+          fi
           done
         fi
 
     - name: chmod nonsible
       shell: bash
-      run: chmod 777 nonsible
+      run: chmod 755 nonsible
 
     - name: Run Nonsible
       shell: bash
       run: |
         echo "Run Nonsible"
+        extra_args="${{ steps.setup_args.outputs.setup_args }}"
 
-        if [ "${{ inputs.targetAsSecret }}" == true ]; then
+        if [ "${{ inputs.targetAsSecret }}" = 'true' ]; then
           echo "${{ inputs.targetYAML }}" | base64 --decode > nonsibleTargetAsSecret.yaml
-          ./nonsible ./nonsibleTargetAsSecret.yaml ${{ inputs.taskYAML }} ${{ steps.setup_args.outputs.setup_args }}
+          if [ -n "$extra_args" ]; then
+            # shellcheck disable=SC2086
+            ./nonsible "./nonsibleTargetAsSecret.yaml" "${{ inputs.taskYAML }}" $extra_args
+          else
+            ./nonsible "./nonsibleTargetAsSecret.yaml" "${{ inputs.taskYAML }}"
+          fi
         else
-          ./nonsible ${{ inputs.targetYAML }} ${{ inputs.taskYAML }} ${{ steps.setup_args.outputs.setup_args }}
+          if [ -n "$extra_args" ]; then
+            # shellcheck disable=SC2086
+            ./nonsible "${{ inputs.targetYAML }}" "${{ inputs.taskYAML }}" $extra_args
+          else
+            ./nonsible "${{ inputs.targetYAML }}" "${{ inputs.taskYAML }}"
+          fi
         fi
