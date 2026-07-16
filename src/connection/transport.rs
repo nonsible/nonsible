@@ -3,6 +3,10 @@ use super::Connection;
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
 
+fn apply_ssh_security_options(command: &mut Command) {
+    command.arg("-o").arg("StrictHostKeyChecking=yes");
+}
+
 pub fn ssh_target(connection: &Connection) -> String {
     format!("{}@{}", connection.username, connection.ip)
 }
@@ -52,7 +56,7 @@ pub fn run_ssh_command(
     stdin_data: Option<&str>,
 ) -> Result<Output, String> {
     let mut command = Command::new("ssh");
-    command.arg("-o").arg("StrictHostKeyChecking=accept-new");
+    apply_ssh_security_options(&mut command);
 
     if !connection.pem.trim().is_empty() {
         command.arg("-i").arg(connection.pem.trim());
@@ -97,7 +101,7 @@ pub fn copy_to_remote(connection: &Connection, src_file: &str, dst_file: &str) -
     }
 
     let mut command = Command::new("scp");
-    command.arg("-o").arg("StrictHostKeyChecking=accept-new");
+    apply_ssh_security_options(&mut command);
     if !connection.pem.trim().is_empty() {
         command.arg("-i").arg(connection.pem.trim());
     }
@@ -121,4 +125,23 @@ pub fn summarize_process_output(output: &Output) -> String {
     }
 
     String::from_utf8_lossy(&output.stdout).trim().to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::apply_ssh_security_options;
+    use std::process::Command;
+
+    #[test]
+    fn apply_ssh_security_options_enforces_strict_host_key_checking() {
+        let mut command = Command::new("ssh");
+        apply_ssh_security_options(&mut command);
+
+        let args: Vec<_> = command
+            .get_args()
+            .map(|arg| arg.to_string_lossy().into_owned())
+            .collect();
+
+        assert_eq!(args, vec!["-o", "StrictHostKeyChecking=yes"]);
+    }
 }

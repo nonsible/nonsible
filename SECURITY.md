@@ -27,4 +27,4 @@ Security-relevant areas include:
 
 Nonsible is still evolving. Review changes carefully before using it in sensitive environments, especially where host key verification, privileged commands, or secret material are involved.
 
-SSH and SCP now use `StrictHostKeyChecking=accept-new`, so new hosts are accepted on first contact instead of disabling host key checks entirely.
+SSH and SCP use `StrictHostKeyChecking=yes`. Populate `known_hosts` before automation runs, avoid storing `sudo_password` in versioned YAML whenever passwordless sudo or an external secret source is available, and keep GitHub Action inputs out of inline shell interpolation.

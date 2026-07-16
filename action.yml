@@ -11,6 +11,10 @@ inputs:
   taskYAML:
     description: 'The YAML file that contains the tasks to run.'
     required: true
+  releaseTag:
+    description: 'Exact release tag to download when the action ref is not a published release tag.'
+    required: false
+    default: ''
   force:
     description: 'Runs Nonsible even if a connection is failed.'
     required: false
@@ -40,36 +44,63 @@ runs:
     - name: Setting up arguments
       id: setup_args
       shell: bash
+      env:
+        INPUT_FORCE: ${{ inputs.force }}
+        INPUT_CONTINUEONERROR: ${{ inputs.continueonerror }}
+        INPUT_NOCOLOR: ${{ inputs.nocolor }}
+        INPUT_DEBUGOUTPUT: ${{ inputs.debugoutput }}
       run: |
         echo "Setting up arguments"
         args=""
 
-        if [ "${{ inputs.force }}" = 'true' ]; then
+        if [ "$INPUT_FORCE" = 'true' ]; then
           args+=" --force"
         fi
-        if [ "${{ inputs.continueonerror }}" = 'true' ]; then
+        if [ "$INPUT_CONTINUEONERROR" = 'true' ]; then
           args+=" --continueonerror"
         fi
-        if [ "${{ inputs.nocolor }}" = 'true' ]; then
+        if [ "$INPUT_NOCOLOR" = 'true' ]; then
           args+=" --no-color"
         fi
-        if [ "${{ inputs.debugoutput }}" = 'true' ]; then
+        if [ "$INPUT_DEBUGOUTPUT" = 'true' ]; then
           args+=" --debug-output"
         fi
 
-        echo "setup_args=$args" >> $GITHUB_OUTPUT
+        echo "setup_args=$args" >> "$GITHUB_OUTPUT"
+
+    - name: Resolve release tag
+      id: release_tag
+      shell: bash
+      env:
+        INPUT_RELEASE_TAG: ${{ inputs.releaseTag }}
+        ACTION_REF: ${{ github.action_ref }}
+      run: |
+        if [ -n "$INPUT_RELEASE_TAG" ]; then
+          release_tag="$INPUT_RELEASE_TAG"
+        elif [[ "$ACTION_REF" == v* ]]; then
+          release_tag="$ACTION_REF"
+        else
+          echo "Unable to resolve a published release tag for this action ref." >&2
+          echo "Use a version tag such as NeddM/nonsible@v0.1 or set the optional releaseTag input." >&2
+          exit 1
+        fi
+
+        echo "release_tag=$release_tag" >> "$GITHUB_OUTPUT"
 
     - uses: robinraju/release-downloader@v1.8
       with:
         repository: "NeddM/nonsible"
-        latest: true
+        tag: ${{ steps.release_tag.outputs.release_tag }}
         fileName: "nonsible"
 
     - name: chmod ssh-keys
       shell: bash
+      env:
+        INPUT_TARGET_AS_SECRET: ${{ inputs.targetAsSecret }}
+        INPUT_TARGET_YAML: ${{ inputs.targetYAML }}
       run: |
-        if [ "${{ inputs.targetAsSecret }}" = 'true' ]; then
-          echo "${{ inputs.targetYAML }}" | base64 --decode > sshkeys.yaml
+        if [ "$INPUT_TARGET_AS_SECRET" = 'true' ]; then
+          printf '%s' "$INPUT_TARGET_YAML" | base64 --decode > sshkeys.yaml
           base_dir="$(dirname "$(realpath sshkeys.yaml)")"
           yq eval '.[].pem' sshkeys.yaml | while read -r pem; do
           if [ -n "$pem" ] && [ "$pem" != "null" ]; then
@@ -85,8 +116,8 @@ runs:
           fi
           done
         else
-          base_dir="$(dirname "$(realpath "${{ inputs.targetYAML }}")")"
-          yq eval '.[].pem' "${{ inputs.targetYAML }}" | while read -r pem; do
+          base_dir="$(dirname "$(realpath "$INPUT_TARGET_YAML")")"
+          yq eval '.[].pem' "$INPUT_TARGET_YAML" | while read -r pem; do
           if [ -n "$pem" ] && [ "$pem" != "null" ]; then
             case "$pem" in
               /*) pem_path="$pem" ;;
@@ -107,23 +138,28 @@ runs:
 
     - name: Run Nonsible
       shell: bash
+      env:
+        EXTRA_ARGS: ${{ steps.setup_args.outputs.setup_args }}
+        INPUT_TARGET_AS_SECRET: ${{ inputs.targetAsSecret }}
+        INPUT_TARGET_YAML: ${{ inputs.targetYAML }}
+        INPUT_TASK_YAML: ${{ inputs.taskYAML }}
       run: |
         echo "Run Nonsible"
-        extra_args="${{ steps.setup_args.outputs.setup_args }}"
+        extra_args="$EXTRA_ARGS"
 
-        if [ "${{ inputs.targetAsSecret }}" = 'true' ]; then
-          echo "${{ inputs.targetYAML }}" | base64 --decode > nonsibleTargetAsSecret.yaml
+        if [ "$INPUT_TARGET_AS_SECRET" = 'true' ]; then
+          printf '%s' "$INPUT_TARGET_YAML" | base64 --decode > nonsibleTargetAsSecret.yaml
           if [ -n "$extra_args" ]; then
             # shellcheck disable=SC2086
-            ./nonsible "./nonsibleTargetAsSecret.yaml" "${{ inputs.taskYAML }}" $extra_args
+            ./nonsible "./nonsibleTargetAsSecret.yaml" "$INPUT_TASK_YAML" $extra_args
           else
-            ./nonsible "./nonsibleTargetAsSecret.yaml" "${{ inputs.taskYAML }}"
+            ./nonsible "./nonsibleTargetAsSecret.yaml" "$INPUT_TASK_YAML"
           fi
         else
           if [ -n "$extra_args" ]; then
             # shellcheck disable=SC2086
-            ./nonsible "${{ inputs.targetYAML }}" "${{ inputs.taskYAML }}" $extra_args
+            ./nonsible "$INPUT_TARGET_YAML" "$INPUT_TASK_YAML" $extra_args
           else
-            ./nonsible "${{ inputs.targetYAML }}" "${{ inputs.taskYAML }}"
+            ./nonsible "$INPUT_TARGET_YAML" "$INPUT_TASK_YAML"
           fi
         fi

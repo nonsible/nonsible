@@ -46,7 +46,6 @@ Usage types are _completely interactive_, _semi-interactive_, and _unattended_.
   username: nedd
   ip: 1.2.4.8
   sudo: true
-  sudo_password: holamundo
   pem: ./pem/pemname2.pem
 
 # With label
@@ -54,7 +53,6 @@ Usage types are _completely interactive_, _semi-interactive_, and _unattended_.
   username: hola
   ip: 8.4.2.1
   sudo: true
-  sudo_password: thisisapassword
   pem: ./pem/pemname1.pem
   labels:
     - tree
@@ -132,9 +130,9 @@ This allow you to filtering the execution of tasks.
 - `Include` is expanded during parsing, so included tasks run directly instead of being treated like a normal task. Include cycles still fail with an error.
 - OS detection reads `/etc/os-release`, uses `ID` and `ID_LIKE`, and maps hosts to Debian, RedHat, Arch, or Suse families.
 - Automated tests cover YAML parsing, include expansion, OS detection, and SSH command handling.
-- When sudo is enabled, the password is sent through SSH stdin instead of being embedded in the command line. For automation, passwordless sudo is still the preferred setup.
+- When sudo is enabled, the password is sent through SSH stdin instead of being embedded in the command line. For automation, passwordless sudo is the recommended setup, and storing `sudo_password` in YAML should be avoided.
 - Connection handling is split across smaller modules, and target loading resolves relative PEM paths from the YAML file before building each connection.
-- SSH and SCP use `StrictHostKeyChecking=accept-new`.
+- SSH and SCP use `StrictHostKeyChecking=yes`, so target host keys must already exist in `known_hosts`.
 - The release workflow runs on `v*` tags, runs `cargo test --locked`, builds the release binary, and publishes it.
 - The dependency set is smaller now; `regex` and `clearscreen` are no longer used.
 
@@ -148,6 +146,12 @@ Relative PEM paths are resolved from the YAML file location before permissions a
 
 The action skips a PEM path that does not exist instead of stopping before Nonsible runs. It also keeps the YAML path and resolved PEM paths quoted, which helps when filenames include spaces.
 
+The action downloads the release asset that matches the action ref you invoke (for example `NeddM/nonsible@v0.1`) instead of executing whatever happens to be the latest release.
+
+If you invoke the action from a branch or commit SHA instead of a release tag, set `releaseTag` explicitly so the workflow still downloads the intended published binary.
+
+The action reads its inputs through shell variables before building the command line, so user-supplied values are not interpolated directly into the shell script.
+
 ```yaml
 jobs:
   build:
@@ -160,6 +164,11 @@ jobs:
       run: |
         chmod 400 ./pem/piensa
         chmod 400 ./pem/raspi
+
+    - name: Add hosts to known_hosts
+      run: |
+        ssh-keyscan -H 1.2.3.4 >> ~/.ssh/known_hosts
+        ssh-keyscan -H 4.3.2.1 >> ~/.ssh/known_hosts
 
     - name: Execute Nonsible
       uses: NeddM/nonsible@v0.1
@@ -215,7 +224,6 @@ Los tipos de uso son _completamente interactiva_, _semi interactiva_ y _desatend
   username: nedd
   ip: 1.2.4.8
   sudo: true
-  sudo_password: holamundo
   pem: ./pem/pemname2.pem
 
 # Con etiqueta
@@ -223,7 +231,6 @@ Los tipos de uso son _completamente interactiva_, _semi interactiva_ y _desatend
   username: hola
   ip: 8.4.2.1
   sudo: true
-  sudo_password: thisisapassword
   pem: ./pem/pemname1.pem
   labels:
     - tree
@@ -301,9 +308,9 @@ Esto te permite filtrar la ejecución de algunas tareas en algunas conexiones.
 - `Include` se expande durante el parseo, así que las tareas incluidas se ejecutan directamente y no como una tarea normal. Los ciclos de include siguen fallando con error.
 - La detección del sistema operativo lee `/etc/os-release`, usa `ID` y `ID_LIKE`, y mapea el host a las familias Debian, RedHat, Arch o Suse.
 - Hay tests automatizados para el parseo de YAML, la expansión de includes, la detección del sistema operativo y el manejo de comandos SSH.
-- Cuando sudo está activado, la contraseña se envía por stdin a SSH en lugar de incrustarse en la línea de comando. Para automatización, sigue siendo preferible usar sudo sin contraseña.
+- Cuando sudo está activado, la contraseña se envía por stdin a SSH en lugar de incrustarse en la línea de comando. Para automatización, es preferible usar sudo sin contraseña y evitar guardar `sudo_password` en YAML.
 - El código de conexiones está repartido en módulos más pequeños, y la carga de targets resuelve las rutas PEM relativas desde el YAML antes de construir cada conexión.
-- SSH y SCP usan `StrictHostKeyChecking=accept-new`.
+- SSH y SCP usan `StrictHostKeyChecking=yes`, así que la clave del host debe existir previamente en `known_hosts`.
 - El workflow de release se ejecuta con tags `v*`, corre `cargo test --locked`, compila el binario de release y publica el artefacto.
 - La lista de dependencias es más pequeña; ya no se usan `regex` ni `clearscreen`.
 
@@ -315,6 +322,12 @@ Es importante que cambiemos los permisos de las claves SSH, con un `chmod 400` c
 Las rutas PEM relativas se resuelven a partir de la ubicación del YAML antes de cambiar permisos, así que las claves junto al archivo de targets funcionan igual que las que vienen desde un secreto.
 
 Si una ruta PEM no existe, el workflow la salta y sigue con las demás antes de ejecutar Nonsible. También deja entre comillas la ruta del YAML y las rutas PEM resueltas, así que los nombres con espacios se manejan mejor.
+
+La action descarga el binario de la release asociada al ref con el que la invocas (por ejemplo `NeddM/nonsible@v0.1`) en vez de ejecutar automáticamente la última release publicada.
+
+Si invocas la action desde una rama o un commit SHA en lugar de un tag de release, define `releaseTag` para indicar qué binario publicado debe descargarse.
+
+La action lee sus entradas mediante variables de shell antes de construir el comando, así que los valores enviados por el usuario no se interpolan directamente en el script de shell.
 
 ```yaml
 jobs:
@@ -328,6 +341,11 @@ jobs:
       run: |
         chmod 400 ./pem/piensa
         chmod 400 ./pem/raspi
+
+    - name: Añadir hosts a known_hosts
+      run: |
+        ssh-keyscan -H 1.2.3.4 >> ~/.ssh/known_hosts
+        ssh-keyscan -H 4.3.2.1 >> ~/.ssh/known_hosts
 
     - name: Execute Nonsible
       uses: NeddM/nonsible@v0.1
