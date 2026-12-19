@@ -32,9 +32,12 @@ pub fn validate_pem_path(base_dir: &Path, pem: &str) -> Result<String, String> {
         return Err(format!("PEM path is not a file: {}", resolved.display()));
     }
 
-    let canonical = resolved
-        .canonicalize()
-        .map_err(|error| format!("Failed to canonicalize PEM path {}: {error}", resolved.display()))?;
+    let canonical = resolved.canonicalize().map_err(|error| {
+        format!(
+            "Failed to canonicalize PEM path {}: {error}",
+            resolved.display()
+        )
+    })?;
 
     Ok(canonical.to_string_lossy().to_string())
 }
@@ -92,7 +95,11 @@ pub fn run_ssh_command(
         .map_err(|error| format!("Failed to wait for ssh command: {error}"))
 }
 
-pub fn copy_to_remote(connection: &Connection, src_file: &str, dst_file: &str) -> Result<Output, String> {
+pub fn copy_to_remote(
+    connection: &Connection,
+    src_file: &str,
+    dst_file: &str,
+) -> Result<Output, String> {
     let src_file = src_file.trim();
     let dst_file = dst_file.trim();
 

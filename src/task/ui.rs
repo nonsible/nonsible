@@ -5,7 +5,9 @@ pub(super) fn list_task(tasks: &[Task]) {
     let mut table = Table::new();
 
     table.add_row(prettytable::row![H4cb -> "TASKS"]);
-    table.add_row(prettytable::row![cb -> "NAME", cb -> "TASK", cb -> "PACKAGE", cb -> "MATCH LABELS"]);
+    table.add_row(
+        prettytable::row![cb -> "NAME", cb -> "TASK", cb -> "PACKAGE", cb -> "MATCH LABELS"],
+    );
 
     if tasks.is_empty() {
         table.add_row(Row::new(vec![

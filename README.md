@@ -1,4 +1,6 @@
-```bash
+# Nonsible
+
+```text
             __                    _  _      _
          /\ \ \ ___   _ __   ___ (_)| |__  | |  ___
  _____  /  \/ // _ \ | '_ \ / __|| || '_ \ | | / _ \ _____
@@ -6,7 +8,7 @@
        \_\ \/  \___/ |_| |_||___/|_||_.__/ |_| \___|
 ```
 
-# English
+## English
 
 Nonsible is an alternative to Ansible. It is open source and developed in **Rust**. The idea is not to depend on factors like Python, as it commits us to having Python installed on all of our machines, among other requirements.
 
@@ -30,15 +32,17 @@ On several occasions, I have encountered the problem that I couldn't install _pi
 
 Usage types are _completely interactive_, _semi-interactive_, and _unattended_.
 
--   **Interactive** (Without any arguments): In the interactive way, we need to manually add the connections, although we can open a YAML file of tasks. When a declarative task run starts, Nonsible tests the loaded connections first. This way of running Nonsible is very useful when the task you need to perform is simple or occasional.
+- **Interactive** (Without any arguments): In the interactive way, we need to manually add the connections, although we can open a YAML file of tasks. When a declarative task run starts, Nonsible tests the loaded connections first. This way of running Nonsible is very useful when the task you need to perform is simple or occasional.
 
--   **Semi-Interactive** (With one argument): The argument we add will be a YAML file of targets (connections). The idea is to load multiple connections, as it can be the most tedious task to perform, and from there, we can install either imperatively or declaratively. It's interesting because we can see in the table the added connections and their details, ideal for checking if all the data is as desired.
+- **Semi-Interactive** (With one argument): The argument we add will be a YAML file of targets (connections). The idea is to load multiple connections, as it can be the most tedious task to perform, and from there, we can install either imperatively or declaratively.
+  It's interesting because we can see in the table the added connections and their details, ideal for checking if all the data is as desired.
 
--   **Unattended** (With two or more arguments): It is the perfect methodology for creating automation in a CI/CD pipeline. The first argument would be a YAML file of targets (connections), and the second would be the YAML file of tasks. This mode reads `/etc/os-release`, detects the remote OS family, tests the loaded connections first, expands any `Include` entries while parsing the task YAML, and then runs the resulting tasks step by step.
+- **Unattended** (With two or more arguments): It is the perfect methodology for creating automation in a CI/CD pipeline. The first argument would be a YAML file of targets (connections), and the second would be the YAML file of tasks.
+  This mode reads `/etc/os-release`, detects the remote OS family, tests the loaded connections first, expands any `Include` entries while parsing the task YAML, and then runs the resulting tasks step by step.
 
 ## YAML examples
 
--   Target YAML: In this YAML we are going to write our connections data as an array.
+- Target YAML: In this YAML we are going to write our connections data as an array.
 
 ```yaml
 # Without label
@@ -58,7 +62,7 @@ Usage types are _completely interactive_, _semi-interactive_, and _unattended_.
     - tree
 ```
 
--   Tasks YAML: In this YAML we define the tasks as an array. The `package` field accepts one package or several whitespace-separated tokens, so you can pass package names and flags together.
+- Tasks YAML: In this YAML we define the tasks as an array. The `package` field accepts one package or several whitespace-separated tokens, so you can pass package names and flags together.
 
 ```yaml
 # Install a package, introducing it's name
@@ -133,7 +137,7 @@ This allow you to filtering the execution of tasks.
 - When sudo is enabled, the password is sent through SSH stdin instead of being embedded in the command line. For automation, passwordless sudo is the recommended setup, and storing `sudo_password` in YAML should be avoided.
 - Connection handling is split across smaller modules, and target loading resolves relative PEM paths from the YAML file before building each connection.
 - SSH and SCP use `StrictHostKeyChecking=yes`, so target host keys must already exist in `known_hosts`.
-- The release workflow runs on `v*` tags, runs `cargo test --locked`, builds the release binary, and publishes it.
+- The release workflow runs on semantic version tags such as `0.0.1`, runs `cargo test --locked`, builds the release binary, and publishes it.
 - The dependency set is smaller now; `regex` and `clearscreen` are no longer used.
 
 ## Github Action
@@ -146,7 +150,7 @@ Relative PEM paths are resolved from the YAML file location before permissions a
 
 The action skips a PEM path that does not exist instead of stopping before Nonsible runs. It also keeps the YAML path and resolved PEM paths quoted, which helps when filenames include spaces.
 
-The action downloads the release asset that matches the action ref you invoke (for example `NeddM/nonsible@v0.1`) instead of executing whatever happens to be the latest release.
+The action downloads the release asset that matches the action ref you invoke (for example `nonsible/nonsible@0.0.1`) instead of executing whatever happens to be the latest release.
 
 If you invoke the action from a branch or commit SHA instead of a release tag, set `releaseTag` explicitly so the workflow still downloads the intended published binary.
 
@@ -171,7 +175,7 @@ jobs:
         ssh-keyscan -H 4.3.2.1 >> ~/.ssh/known_hosts
 
     - name: Execute Nonsible
-      uses: NeddM/nonsible@v0.1
+      uses: nonsible/nonsible@0.0.1
       with:
         # Required arguments
         targetYAML: targets/targets1.yaml
@@ -185,7 +189,7 @@ jobs:
 
 ---
 
-# Español
+## Español
 
 Nonsible es una alternativa a Ansible. Es open source y desarrollada en **Rust**. La idea es no depender de factores como Python, ya que nos compromete a tener instalado Python en todas nuestras máquinas, entre otros requisitos.
 
@@ -211,11 +215,13 @@ Los tipos de uso son _completamente interactiva_, _semi interactiva_ y _desatend
 
 - Interactiva (Sin ningún argumento): En la manera interactiva tenemos que añadir nosotros las conexiones manualmente, aunque sí que podemos abrir un archivo YAML de tareas. Esta manera de ejecutar el Nonsible es muy útil cuando la tarea que tienes que realizar es sencilla o puntual.
 
-- Semi-Interactiva (Con un argumento): El argumento que añadimos será un archivo YAML de targets (conexiones). La idea es cargar varias conexiones, ya que puede ser la tarea más tediosa de realizar, y a partir de ahí ya podemos instalar de manera imperativa o declarativa. Cuando se lanza un flujo declarativo, Nonsible prueba primero las conexiones cargadas. Es interesante porque podemos ver en la tabla las conexiones agregadas y sus detalles, ideal para comprobar si todos los datos están como deseamos.
+- Semi-Interactiva (Con un argumento): El argumento que añadimos será un archivo YAML de targets (conexiones). La idea es cargar varias conexiones, ya que puede ser la tarea más tediosa de realizar, y a partir de ahí ya podemos instalar de manera imperativa o declarativa. Cuando se lanza un flujo declarativo, Nonsible prueba primero las conexiones cargadas.
+  Es interesante porque podemos ver en la tabla las conexiones agregadas y sus detalles, ideal para comprobar si todos los datos están como deseamos.
 
-- Desatendida (Con dos argumentos): Es la metodología perfecta para crear una automatización en un pipeline de CI/CD. El primer argumento sería un archivo YAML de targets (conexiones), y el segundo sería el archivo YAML de tareas. Este modo lee `/etc/os-release`, detecta la familia del sistema operativo remoto, prueba primero las conexiones cargadas, expande las entradas `Include` durante el parseo del YAML y después ejecuta las tareas resultantes paso a paso.
+- Desatendida (Con dos argumentos): Es la metodología perfecta para crear una automatización en un pipeline de CI/CD. El primer argumento sería un archivo YAML de targets (conexiones), y el segundo sería el archivo YAML de tareas.
+  Este modo lee `/etc/os-release`, detecta la familia del sistema operativo remoto, prueba primero las conexiones cargadas, expande las entradas `Include` durante el parseo del YAML y después ejecuta las tareas resultantes paso a paso.
 
-## Ejemplos de YAMLs.
+## Ejemplos de YAMLs
 - Target YAML (conexiones): En este YAML vamos a definir los datos de nuestras conexiones. La idea es definirlos a modo de array.
 
 ```yaml
@@ -311,10 +317,10 @@ Esto te permite filtrar la ejecución de algunas tareas en algunas conexiones.
 - Cuando sudo está activado, la contraseña se envía por stdin a SSH en lugar de incrustarse en la línea de comando. Para automatización, es preferible usar sudo sin contraseña y evitar guardar `sudo_password` en YAML.
 - El código de conexiones está repartido en módulos más pequeños, y la carga de targets resuelve las rutas PEM relativas desde el YAML antes de construir cada conexión.
 - SSH y SCP usan `StrictHostKeyChecking=yes`, así que la clave del host debe existir previamente en `known_hosts`.
-- El workflow de release se ejecuta con tags `v*`, corre `cargo test --locked`, compila el binario de release y publica el artefacto.
+- El workflow de release se ejecuta con tags de versión semántica como `0.0.1`, corre `cargo test --locked`, compila el binario de release y publica el artefacto.
 - La lista de dependencias es más pequeña; ya no se usan `regex` ni `clearscreen`.
 
-## Github Action
+## Github Action (Español)
 Nonsible también se puede ejecutar a través un workflow de Github Actions. Aquí tenemos un ejemplo de ejecución, en el que tengo en un repositorio todos los archivos YAML (El archivo de targets y el de tasks), y también las claves SSH.
 
 Es importante que cambiemos los permisos de las claves SSH, con un `chmod 400` como podemos ver en el ejemplo.
@@ -323,7 +329,7 @@ Las rutas PEM relativas se resuelven a partir de la ubicación del YAML antes de
 
 Si una ruta PEM no existe, el workflow la salta y sigue con las demás antes de ejecutar Nonsible. También deja entre comillas la ruta del YAML y las rutas PEM resueltas, así que los nombres con espacios se manejan mejor.
 
-La action descarga el binario de la release asociada al ref con el que la invocas (por ejemplo `NeddM/nonsible@v0.1`) en vez de ejecutar automáticamente la última release publicada.
+La action descarga el binario de la release asociada al ref con el que la invocas (por ejemplo `nonsible/nonsible@0.0.1`) en vez de ejecutar automáticamente la última release publicada.
 
 Si invocas la action desde una rama o un commit SHA en lugar de un tag de release, define `releaseTag` para indicar qué binario publicado debe descargarse.
 
@@ -348,7 +354,7 @@ jobs:
         ssh-keyscan -H 4.3.2.1 >> ~/.ssh/known_hosts
 
     - name: Execute Nonsible
-      uses: NeddM/nonsible@v0.1
+      uses: nonsible/nonsible@0.0.1
       with:
         # Required arguments
         targetYAML: targets/targets1.yaml
@@ -359,3 +365,9 @@ jobs:
         nocolor: false
         debugoutput: false
 ```
+
+## License / Licencia
+
+Nonsible is open-source software distributed under the [MIT License](LICENSE).
+
+Nonsible es software de código abierto distribuido bajo la [licencia MIT](LICENSE).

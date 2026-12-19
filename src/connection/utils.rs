@@ -33,8 +33,8 @@ impl OsFamily {
     pub fn from_os_release(data: &str) -> Self {
         let id = parse_os_release_value(data, "ID");
         let id_like = parse_os_release_value(data, "ID_LIKE");
-        let pretty_name = parse_os_release_value(data, "PRETTY_NAME")
-            .unwrap_or_else(|| "Unknown".to_string());
+        let pretty_name =
+            parse_os_release_value(data, "PRETTY_NAME").unwrap_or_else(|| "Unknown".to_string());
 
         let identifiers = format!(
             "{} {}",
@@ -129,7 +129,10 @@ fn parse_os_release_value(data: &str, key: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{copy_to_remote_string, shell_quote, shell_quote_words, wrap_remote_command, OsFamily, PackageAction};
+    use super::{
+        copy_to_remote_string, shell_quote, shell_quote_words, wrap_remote_command, OsFamily,
+        PackageAction,
+    };
 
     #[test]
     fn parse_ubuntu_os_release_as_debian_family() {
@@ -155,7 +158,10 @@ PRETTY_NAME="Fedora Linux 40""#;
     fn unknown_os_release_keeps_pretty_name() {
         let data = r#"PRETTY_NAME="Mystery Linux""#;
 
-        assert_eq!(OsFamily::from_os_release(data), OsFamily::Unknown("Mystery Linux".to_string()));
+        assert_eq!(
+            OsFamily::from_os_release(data),
+            OsFamily::Unknown("Mystery Linux".to_string())
+        );
     }
 
     #[test]
@@ -176,12 +182,21 @@ PRETTY_NAME="Fedora Linux 40""#;
 
     #[test]
     fn copy_to_remote_builder_formats_target() {
-        assert_eq!(copy_to_remote_string("ubuntu", "127.0.0.1", "/tmp"), "ubuntu@127.0.0.1:/tmp");
+        assert_eq!(
+            copy_to_remote_string("ubuntu", "127.0.0.1", "/tmp"),
+            "ubuntu@127.0.0.1:/tmp"
+        );
     }
 
     #[test]
     fn package_commands_are_resolved_by_os_family() {
-        assert_eq!(OsFamily::Debian.command_for(PackageAction::Install), Some("apt-get install -y"));
-        assert_eq!(OsFamily::Unknown("x".to_string()).command_for(PackageAction::Install), None);
+        assert_eq!(
+            OsFamily::Debian.command_for(PackageAction::Install),
+            Some("apt-get install -y")
+        );
+        assert_eq!(
+            OsFamily::Unknown("x".to_string()).command_for(PackageAction::Install),
+            None
+        );
     }
 }

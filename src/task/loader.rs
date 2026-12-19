@@ -7,8 +7,14 @@ use std::path::{Path, PathBuf};
 
 #[derive(Debug)]
 pub enum TaskLoadError {
-    ResolveTasksFile { path: PathBuf, source: std::io::Error },
-    ReadTasksFile { path: PathBuf, source: std::io::Error },
+    ResolveTasksFile {
+        path: PathBuf,
+        source: std::io::Error,
+    },
+    ReadTasksFile {
+        path: PathBuf,
+        source: std::io::Error,
+    },
     YamlParse(serde_yaml::Error),
     InvalidIncludePath(PathBuf),
     IncludeCycle(PathBuf),
@@ -19,7 +25,11 @@ impl fmt::Display for TaskLoadError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             TaskLoadError::ResolveTasksFile { path, source } => {
-                write!(f, "Couldn't resolve tasks file {}: {source}", path.display())
+                write!(
+                    f,
+                    "Couldn't resolve tasks file {}: {source}",
+                    path.display()
+                )
             }
             TaskLoadError::ReadTasksFile { path, source } => {
                 write!(f, "Couldn't read tasks file {}: {source}", path.display())
@@ -31,7 +41,11 @@ impl fmt::Display for TaskLoadError {
                 write!(f, "Invalid include path: {}", path.display())
             }
             TaskLoadError::IncludeCycle(path) => {
-                write!(f, "Detected an include cycle while reading {}", path.display())
+                write!(
+                    f,
+                    "Detected an include cycle while reading {}",
+                    path.display()
+                )
             }
             TaskLoadError::NoValidTasks => write!(f, "No valid tasks found in YAML file"),
         }
@@ -69,28 +83,24 @@ fn load_tasks_from_file_with_context(
     let logical_path = Path::new(task_yaml);
     let base_dir = logical_path.parent().unwrap_or_else(|| Path::new("."));
 
-    let canonical_path = fs::canonicalize(task_yaml).map_err(|source| TaskLoadError::ResolveTasksFile {
-        path: logical_path.to_path_buf(),
-        source,
-    })?;
+    let canonical_path =
+        fs::canonicalize(task_yaml).map_err(|source| TaskLoadError::ResolveTasksFile {
+            path: logical_path.to_path_buf(),
+            source,
+        })?;
 
     if !visited.insert(canonical_path.clone()) {
         return Err(TaskLoadError::IncludeCycle(canonical_path));
     }
 
-    let yaml_string = fs::read_to_string(&canonical_path).map_err(|source| {
-        TaskLoadError::ReadTasksFile {
+    let yaml_string =
+        fs::read_to_string(&canonical_path).map_err(|source| TaskLoadError::ReadTasksFile {
             path: canonical_path.clone(),
             source,
-        }
-    })?;
+        })?;
 
-    let result = parse_tasks_yaml_with_context(
-        &yaml_string,
-        base_dir,
-        visited,
-        inherited_label_filters,
-    );
+    let result =
+        parse_tasks_yaml_with_context(&yaml_string, base_dir, visited, inherited_label_filters);
     visited.remove(&canonical_path);
     result
 }
@@ -101,7 +111,8 @@ fn parse_tasks_yaml_with_context(
     visited: &mut HashSet<PathBuf>,
     inherited_label_filters: Vec<Vec<String>>,
 ) -> Result<Vec<Task>, TaskLoadError> {
-    let entries: Vec<Value> = serde_yaml::from_str(yaml_string).map_err(TaskLoadError::YamlParse)?;
+    let entries: Vec<Value> =
+        serde_yaml::from_str(yaml_string).map_err(TaskLoadError::YamlParse)?;
 
     let mut tasks = Vec::new();
     let mut skipped = 0usize;
@@ -119,7 +130,10 @@ fn parse_tasks_yaml_with_context(
         let task = task_from_input(input, &inherited_label_filters);
 
         if task.task == TaskType::Include && task.include.is_none() {
-            eprintln!("Skipping Include task '{}' because it does not define an include file", task.name);
+            eprintln!(
+                "Skipping Include task '{}' because it does not define an include file",
+                task.name
+            );
             skipped += 1;
             continue;
         }
@@ -164,16 +178,14 @@ fn parse_tasks_yaml_with_context(
 fn task_from_input(input: TaskInput, inherited_label_filters: &[Vec<String>]) -> Task {
     let label_filters = extend_label_filters(inherited_label_filters, &input.matchlabels);
 
-    let include = input
-        .include
-        .and_then(|value| {
-            let trimmed = value.trim().to_string();
-            if trimmed.is_empty() {
-                None
-            } else {
-                Some(trimmed)
-            }
-        });
+    let include = input.include.and_then(|value| {
+        let trimmed = value.trim().to_string();
+        if trimmed.is_empty() {
+            None
+        } else {
+            Some(trimmed)
+        }
+    });
 
     Task {
         name: input.name,
