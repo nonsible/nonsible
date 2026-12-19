@@ -30,6 +30,5 @@ jobs:
           VALIDATE_RUST_2021: true
           VALIDATE_GITHUB_ACTIONS: true
           VALIDATE_MARKDOWN: true
-          MARKDOWN_CONFIG_FILE: .markdown-lint.yml
           DEFAULT_BRANCH: main
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
