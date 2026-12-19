@@ -4,12 +4,33 @@ on:
   push:
     tags:
       - '*.*.*'
+  pull_request:
+    paths:
+      - '.github/workflows/build.yml'
+
+permissions:
+  contents: read
 
 jobs:
-  release:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
+  build:
+    name: Build ${{ matrix.asset }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            binary: nonsible
+            asset: nonsible
+          - runner: macos-15
+            binary: nonsible
+            asset: nonsible-macos-arm64
+          - runner: macos-15-intel
+            binary: nonsible
+            asset: nonsible-macos-x86_64
+          - runner: windows-latest
+            binary: nonsible.exe
+            asset: nonsible-windows-x86_64.exe
 
     steps:
       - name: Checkout repository
@@ -29,8 +50,45 @@ jobs:
       - name: Build release binary
         run: cargo build --release --locked
 
+      - name: Smoke test and stage binary
+        shell: bash
+        env:
+          BINARY: ${{ matrix.binary }}
+          ASSET: ${{ matrix.asset }}
+        run: |
+          set -euo pipefail
+          "target/release/$BINARY" --help
+          mkdir -p dist
+          cp "target/release/$BINARY" "dist/$ASSET"
+
+      - name: Upload binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset }}
+          path: dist/${{ matrix.asset }}
+          if-no-files-found: error
+
+  release:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download binaries
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          files: target/release/nonsible
+          files: |
+            dist/nonsible
+            dist/nonsible-macos-arm64
+            dist/nonsible-macos-x86_64
+            dist/nonsible-windows-x86_64.exe
+          fail_on_unmatched_files: true
           generate_release_notes: true
