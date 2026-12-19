@@ -1,0 +1,5 @@
+# The actionlint version bundled with Super-Linter predates these GitHub-hosted runners.
+self-hosted-runner:
+  labels:
+    - macos-15
+    - macos-15-intel
