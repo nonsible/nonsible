@@ -355,7 +355,8 @@ mod tests {
 
         let connections =
             Connection::parse_targets_yaml(yaml, &base_dir).expect("targets should parse");
-        assert_eq!(connections[0].pem, pem_path.to_string_lossy().to_string());
+        let expected = pem_path.canonicalize().expect("PEM path should resolve");
+        assert_eq!(Path::new(&connections[0].pem), expected);
 
         let _ = fs::remove_dir_all(base_dir);
     }

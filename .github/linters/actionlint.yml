@@ -1,0 +1,5 @@
+# Allow GitHub-hosted runners newer than Super-Linter's bundled actionlint.
+self-hosted-runner:
+  labels:
+    - macos-15
+    - macos-15-intel
