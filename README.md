@@ -8,7 +8,7 @@
        \_\ \/  \___/ |_| |_||___/|_||_.__/ |_| \___|
 ```
 
-# English
+## English
 
 Nonsible is an alternative to Ansible. It is open source and developed in **Rust**. The idea is not to depend on factors like Python, as it commits us to having Python installed on all of our machines, among other requirements.
 
@@ -189,7 +189,7 @@ jobs:
 
 ---
 
-# Español
+## Español
 
 Nonsible es una alternativa a Ansible. Es open source y desarrollada en **Rust**. La idea es no depender de factores como Python, ya que nos compromete a tener instalado Python en todas nuestras máquinas, entre otros requisitos.
 
