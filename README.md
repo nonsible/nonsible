@@ -8,6 +8,55 @@
        \_\ \/  \___/ |_| |_||___/|_||_.__/ |_| \___|
 ```
 
+[Quick start](#quick-start) · [Inicio rápido](#inicio-rápido)
+
+## Quick start
+
+1. Download the file for the computer running Nonsible from the [latest release](https://github.com/nonsible/nonsible/releases/latest).
+
+   | Local platform | File |
+   | --- | --- |
+   | Linux x64 | `nonsible` |
+   | macOS Apple Silicon | `nonsible-macos-arm64` |
+   | macOS Intel | `nonsible-macos-x86_64` |
+   | Windows x64 | `nonsible-windows-x86_64.exe` |
+
+   On Linux and macOS, rename the download to `nonsible`, run `chmod +x nonsible`, and check it with `./nonsible --help`.
+   On Windows, rename it to `nonsible.exe` and run `.\nonsible.exe --help` in PowerShell.
+
+2. Make sure the OpenSSH client provides `ssh` on your local PATH (`scp` is also needed for file-copy tasks).
+   Use a reachable Linux machine with an SSH server, a readable `/etc/os-release`, and a user authorized to connect with your SSH key.
+   In the command below, replace the example IP and user with yours. Load your key into the SSH agent if needed.
+
+   ```bash
+   ssh demo@192.0.2.10 'cat /etc/os-release'
+   ```
+
+   On the first connection, confirm the host key only after checking its fingerprint with the server administrator or console.
+   OpenSSH saves the key in `known_hosts`, which Nonsible requires for strict host key checking.
+
+3. In the directory with the binary, create `hosts.yml` and `tasks.yml`. Use the same user and IP as in the SSH check.
+
+   `hosts.yml`
+
+   ```yaml
+   - name: demo
+     username: demo
+     ip: 192.0.2.10
+     sudo: false
+   ```
+
+   `tasks.yml`
+
+   ```yaml
+   - name: Check hostname
+     task: Run
+     command: hostname
+   ```
+
+4. Run `./nonsible hosts.yml tasks.yml` on Linux or macOS, or `.\nonsible.exe hosts.yml tasks.yml` in PowerShell.
+   Nonsible reports that `Check hostname` succeeded on `demo`. The command runs without sudo and does not change the server.
+
 ## English
 
 Nonsible is an alternative to Ansible. It is open source and developed in **Rust**. The idea is not to depend on factors like Python, as it commits us to having Python installed on all of our machines, among other requirements.
@@ -188,6 +237,53 @@ jobs:
 ```
 
 ---
+
+## Inicio rápido
+
+1. Descarga el archivo correspondiente al equipo desde el que ejecutarás Nonsible en la [última versión publicada](https://github.com/nonsible/nonsible/releases/latest).
+
+   | Plataforma local | Archivo |
+   | --- | --- |
+   | Linux x64 | `nonsible` |
+   | macOS con Apple Silicon | `nonsible-macos-arm64` |
+   | macOS con Intel | `nonsible-macos-x86_64` |
+   | Windows x64 | `nonsible-windows-x86_64.exe` |
+
+   En Linux y macOS, renombra el archivo descargado a `nonsible`, ejecuta `chmod +x nonsible` y compruébalo con `./nonsible --help`.
+   En Windows, renómbralo a `nonsible.exe` y ejecuta `.\nonsible.exe --help` en PowerShell.
+
+2. Asegúrate de que el cliente OpenSSH proporciona `ssh` en el PATH local (`scp` también es necesario para copiar archivos).
+   Usa un equipo Linux accesible con un servidor SSH, un archivo `/etc/os-release` legible y un usuario autorizado a conectarse con tu clave SSH.
+   Sustituye la IP y el usuario de ejemplo por los tuyos. Si hace falta, carga tu clave en el agente SSH.
+
+   ```bash
+   ssh demo@192.0.2.10 'cat /etc/os-release'
+   ```
+
+   En la primera conexión, acepta la clave del servidor solo después de comprobar su huella con el administrador o desde la consola del servidor.
+   OpenSSH guarda la clave en `known_hosts`, que Nonsible consulta para verificar la identidad del servidor.
+
+3. En el directorio del binario, crea `hosts.yml` y `tasks.yml`. Usa el mismo usuario y la misma IP que en la comprobación por SSH.
+
+   `hosts.yml`
+
+   ```yaml
+   - name: demo
+     username: demo
+     ip: 192.0.2.10
+     sudo: false
+   ```
+
+   `tasks.yml`
+
+   ```yaml
+   - name: Check hostname
+     task: Run
+     command: hostname
+   ```
+
+4. Ejecuta `./nonsible hosts.yml tasks.yml` en Linux o macOS, o `.\nonsible.exe hosts.yml tasks.yml` en PowerShell.
+   Nonsible indica que la tarea `Check hostname` se completó en `demo`. El comando se ejecuta sin sudo y no modifica el servidor.
 
 ## Español
 
