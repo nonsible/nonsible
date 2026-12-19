@@ -77,11 +77,11 @@ runs:
       run: |
         if [ -n "$INPUT_RELEASE_TAG" ]; then
           release_tag="$INPUT_RELEASE_TAG"
-        elif [[ "$ACTION_REF" == v* ]]; then
+        elif [[ "$ACTION_REF" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
           release_tag="$ACTION_REF"
         else
           echo "Unable to resolve a published release tag for this action ref." >&2
-          echo "Use a version tag such as NeddM/nonsible@v0.1 or set the optional releaseTag input." >&2
+          echo "Use a version tag such as nonsible/nonsible@0.0.1 or set the optional releaseTag input." >&2
           exit 1
         fi
 
@@ -89,7 +89,7 @@ runs:
 
     - uses: robinraju/release-downloader@v1.8
       with:
-        repository: "NeddM/nonsible"
+        repository: ${{ github.action_repository }}
         tag: ${{ steps.release_tag.outputs.release_tag }}
         fileName: "nonsible"
 

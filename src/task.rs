@@ -40,9 +40,17 @@ pub(super) struct TaskInput {
     pub(super) command: String,
     #[serde(default, deserialize_with = "deserialize_string_or_default")]
     pub(super) package: String,
-    #[serde(rename = "srcFile", default, deserialize_with = "deserialize_string_or_default")]
+    #[serde(
+        rename = "srcFile",
+        default,
+        deserialize_with = "deserialize_string_or_default"
+    )]
     pub(super) src_file: String,
-    #[serde(rename = "dstFile", default, deserialize_with = "deserialize_string_or_default")]
+    #[serde(
+        rename = "dstFile",
+        default,
+        deserialize_with = "deserialize_string_or_default"
+    )]
     pub(super) dst_file: String,
     #[serde(rename = "matchLabels", default)]
     pub(super) matchlabels: Vec<String>,
@@ -107,7 +115,10 @@ impl Task {
     }
 
     #[cfg(test)]
-    fn parse_tasks_yaml(yaml_string: &str, base_dir: &std::path::Path) -> Result<Vec<Task>, TaskLoadError> {
+    fn parse_tasks_yaml(
+        yaml_string: &str,
+        base_dir: &std::path::Path,
+    ) -> Result<Vec<Task>, TaskLoadError> {
         loader::parse_tasks_yaml(yaml_string, base_dir)
     }
 }
@@ -115,9 +126,9 @@ impl Task {
 #[cfg(test)]
 mod tests {
     use super::{Task, TaskLoadError, TaskType};
+    use std::fs;
     #[cfg(unix)]
     use std::os::unix::fs::symlink;
-    use std::fs;
     use std::path::Path;
     use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -165,12 +176,19 @@ mod tests {
 
     #[test]
     fn parse_tasks_yaml_expands_include_without_keeping_include_task() {
-        let unique = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
         let base_dir = std::env::temp_dir().join(format!("nonsible-task-test-{unique}"));
         fs::create_dir_all(&base_dir).unwrap();
 
         let included = base_dir.join("included.yml");
-        fs::write(&included, "- name: Install tree\n  task: Install\n  package: tree\n").unwrap();
+        fs::write(
+            &included,
+            "- name: Install tree\n  task: Install\n  package: tree\n",
+        )
+        .unwrap();
 
         let yaml = "- name: Include tasks\n  task: Include\n  include: included.yml\n";
         let tasks = Task::parse_tasks_yaml(yaml, &base_dir).expect("tasks should parse");
@@ -185,12 +203,19 @@ mod tests {
 
     #[test]
     fn load_tasks_from_file_propagates_include_matchlabels() {
-        let unique = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
         let base_dir = std::env::temp_dir().join(format!("nonsible-task-labels-{unique}"));
         fs::create_dir_all(&base_dir).unwrap();
 
         let included = base_dir.join("included.yml");
-        fs::write(&included, "- name: Install tree\n  task: Install\n  package: tree\n").unwrap();
+        fs::write(
+            &included,
+            "- name: Install tree\n  task: Install\n  package: tree\n",
+        )
+        .unwrap();
 
         let root = base_dir.join("root.yml");
         fs::write(
@@ -208,14 +233,25 @@ mod tests {
 
     #[test]
     fn load_tasks_from_file_detects_include_cycles() {
-        let unique = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
         let base_dir = std::env::temp_dir().join(format!("nonsible-task-cycle-{unique}"));
         fs::create_dir_all(&base_dir).unwrap();
 
         let first = base_dir.join("first.yml");
         let second = base_dir.join("second.yml");
-        fs::write(&first, "- name: include second\n  task: Include\n  include: second.yml\n").unwrap();
-        fs::write(&second, "- name: include first\n  task: Include\n  include: first.yml\n").unwrap();
+        fs::write(
+            &first,
+            "- name: include second\n  task: Include\n  include: second.yml\n",
+        )
+        .unwrap();
+        fs::write(
+            &second,
+            "- name: include first\n  task: Include\n  include: first.yml\n",
+        )
+        .unwrap();
 
         let error = Task::load_tasks_from_file(first.to_str().unwrap()).unwrap_err();
         assert!(matches!(error, TaskLoadError::IncludeCycle(_)));
@@ -226,7 +262,10 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn load_tasks_from_file_resolves_includes_relative_to_symlink_path() {
-        let unique = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
         let base_dir = std::env::temp_dir().join(format!("nonsible-task-symlink-{unique}"));
         let real_dir = base_dir.join("real");
         let alias_dir = base_dir.join("alias");
@@ -249,7 +288,8 @@ mod tests {
         .unwrap();
         symlink(&real_root, &alias_root).unwrap();
 
-        let tasks = Task::load_tasks_from_file(alias_root.to_str().unwrap()).expect("tasks should parse");
+        let tasks =
+            Task::load_tasks_from_file(alias_root.to_str().unwrap()).expect("tasks should parse");
 
         assert_eq!(tasks.len(), 1);
         assert_eq!(tasks[0].name, "Install tree");
@@ -266,7 +306,8 @@ mod tests {
   task: UpdateAll
 "#;
 
-        let tasks = Task::parse_tasks_yaml(yaml, Path::new(".")).expect("valid tasks should remain");
+        let tasks =
+            Task::parse_tasks_yaml(yaml, Path::new(".")).expect("valid tasks should remain");
         assert_eq!(tasks.len(), 1);
         assert_eq!(tasks[0].name, "valid");
     }
@@ -281,7 +322,8 @@ mod tests {
   task: UpdateAll
 "#;
 
-        let tasks = Task::parse_tasks_yaml(yaml, Path::new(".")).expect("valid tasks should remain");
+        let tasks =
+            Task::parse_tasks_yaml(yaml, Path::new(".")).expect("valid tasks should remain");
         assert_eq!(tasks.len(), 1);
         assert_eq!(tasks[0].name, "valid");
     }
@@ -295,7 +337,8 @@ mod tests {
   task: UpdateAll
 "#;
 
-        let tasks = Task::parse_tasks_yaml(yaml, Path::new(".")).expect("valid tasks should remain");
+        let tasks =
+            Task::parse_tasks_yaml(yaml, Path::new(".")).expect("valid tasks should remain");
         assert_eq!(tasks.len(), 1);
         assert_eq!(tasks[0].name, "valid");
     }

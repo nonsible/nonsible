@@ -47,10 +47,7 @@ impl ParsedArgs {
             positional.push(arg.clone());
         }
 
-        Self {
-            flags,
-            positional,
-        }
+        Self { flags, positional }
     }
 
     pub(super) fn has_flag(&self, flag: &str) -> bool {

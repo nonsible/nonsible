@@ -74,8 +74,15 @@ impl Connection {
 
         execute_tasks_with_policy(connections, tasks, policy, |conn, task| {
             match executor::execute_task(conn, task) {
-                Ok(output) => ui::print_task_result(task.name.as_str(), conn, &output, policy.debug_output),
-                Err(error) => println!("{} failed on {}: {}", task.name.red(), conn.name.red(), error),
+                Ok(output) => {
+                    ui::print_task_result(task.name.as_str(), conn, &output, policy.debug_output)
+                }
+                Err(error) => println!(
+                    "{} failed on {}: {}",
+                    task.name.red(),
+                    conn.name.red(),
+                    error
+                ),
             }
         });
     }
@@ -104,7 +111,9 @@ impl Connection {
         let yaml_string = fs::read_to_string(host_file)
             .map_err(|error| format!("Couldn't read hosts file {host_file}: {error}"))?;
 
-        let base_dir = Path::new(host_file).parent().unwrap_or_else(|| Path::new("."));
+        let base_dir = Path::new(host_file)
+            .parent()
+            .unwrap_or_else(|| Path::new("."));
         Self::parse_targets_yaml(&yaml_string, base_dir)
     }
 
@@ -126,11 +135,9 @@ impl Connection {
             };
 
             let connection: Result<Connection, String> = (|| {
-                let ip = input
-                    .ip
-                    .trim()
-                    .parse()
-                    .map_err(|error| format!("Invalid IP '{}' for '{}': {error}", input.ip, input.name))?;
+                let ip = input.ip.trim().parse().map_err(|error| {
+                    format!("Invalid IP '{}' for '{}': {error}", input.ip, input.name)
+                })?;
 
                 let pem = transport::validate_pem_path(base_dir, &input.pem)?;
 
@@ -286,7 +293,8 @@ mod tests {
   ip: 127.0.0.1
 "#;
 
-        let connections = Connection::parse_targets_yaml(yaml, Path::new(".")).expect("targets should parse");
+        let connections =
+            Connection::parse_targets_yaml(yaml, Path::new(".")).expect("targets should parse");
 
         assert_eq!(connections.len(), 1);
         assert!(!connections[0].sudo);
@@ -308,7 +316,10 @@ mod tests {
 
     #[test]
     fn parse_targets_yaml_rejects_missing_pem() {
-        let unique = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
         let base_dir = std::env::temp_dir().join(format!("nonsible-targets-{unique}"));
         fs::create_dir_all(&base_dir).unwrap();
         let yaml = r#"
@@ -326,7 +337,10 @@ mod tests {
 
     #[test]
     fn parse_targets_yaml_resolves_relative_pem_paths() {
-        let unique = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
         let base_dir = std::env::temp_dir().join(format!("nonsible-targets-pem-{unique}"));
         fs::create_dir_all(&base_dir).unwrap();
         let pem_path = base_dir.join("test.pem");
@@ -339,7 +353,8 @@ mod tests {
   pem: ./test.pem
 "#;
 
-        let connections = Connection::parse_targets_yaml(yaml, &base_dir).expect("targets should parse");
+        let connections =
+            Connection::parse_targets_yaml(yaml, &base_dir).expect("targets should parse");
         assert_eq!(connections[0].pem, pem_path.to_string_lossy().to_string());
 
         let _ = fs::remove_dir_all(base_dir);
@@ -356,7 +371,8 @@ mod tests {
   ip: 127.0.0.1
 "#;
 
-        let connections = Connection::parse_targets_yaml(yaml, Path::new(".")).expect("valid targets should remain");
+        let connections = Connection::parse_targets_yaml(yaml, Path::new("."))
+            .expect("valid targets should remain");
         assert_eq!(connections.len(), 1);
         assert_eq!(connections[0].name, "valid");
     }
@@ -438,7 +454,10 @@ mod tests {
 
     #[test]
     fn install_policy_stops_on_first_failed_connection_by_default() {
-        let mut connections = vec![sample_connection("failed", false), sample_connection("healthy", true)];
+        let mut connections = vec![
+            sample_connection("failed", false),
+            sample_connection("healthy", true),
+        ];
         let tasks = vec![sample_task("update")];
         let policy = execution_policy(&["nonsible".to_string()]);
         let mut executed = Vec::new();
@@ -452,7 +471,10 @@ mod tests {
 
     #[test]
     fn install_policy_skips_failed_connections_with_force() {
-        let mut connections = vec![sample_connection("failed", false), sample_connection("healthy", true)];
+        let mut connections = vec![
+            sample_connection("failed", false),
+            sample_connection("healthy", true),
+        ];
         let tasks = vec![sample_task("update")];
         let policy = execution_policy(&["nonsible".to_string(), "--force".to_string()]);
         let mut executed = Vec::new();
@@ -461,12 +483,18 @@ mod tests {
             executed.push((conn.name.clone(), task.name.clone()));
         });
 
-        assert_eq!(executed, vec![("healthy".to_string(), "update".to_string())]);
+        assert_eq!(
+            executed,
+            vec![("healthy".to_string(), "update".to_string())]
+        );
     }
 
     #[test]
     fn install_policy_runs_tasks_on_failed_connections_with_continue_on_error() {
-        let mut connections = vec![sample_connection("failed", false), sample_connection("healthy", true)];
+        let mut connections = vec![
+            sample_connection("failed", false),
+            sample_connection("healthy", true),
+        ];
         let tasks = vec![sample_task("update")];
         let policy = execution_policy(&["nonsible".to_string(), "--continueonerror".to_string()]);
         let mut executed = Vec::new();

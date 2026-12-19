@@ -92,9 +92,18 @@ pub(super) fn print_connection_skip_hint() {
     println!("You can keep running the tasks anyways using the argument --continueonerror \n");
 }
 
-pub(super) fn print_task_result(task_name: &str, connection: &Connection, output: &Output, debug_output: bool) {
+pub(super) fn print_task_result(
+    task_name: &str,
+    connection: &Connection,
+    output: &Output,
+    debug_output: bool,
+) {
     if output.status.success() {
-        println!("{} succesfully processed on {}", task_name.green(), connection.name.green());
+        println!(
+            "{} succesfully processed on {}",
+            task_name.green(),
+            connection.name.green()
+        );
         return;
     }
 

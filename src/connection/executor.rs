@@ -16,18 +16,26 @@ pub fn detect_os(connection: &Connection) -> Result<OsFamily, String> {
         });
     }
 
-    Ok(OsFamily::from_os_release(&String::from_utf8_lossy(&output.stdout)))
+    Ok(OsFamily::from_os_release(&String::from_utf8_lossy(
+        &output.stdout,
+    )))
 }
 
 pub fn execute_task(connection: &Connection, task: &Task) -> Result<Output, String> {
     match task.task {
         TaskType::Run => transport::run_remote_shell_command(connection, &task.command),
         TaskType::Install => run_package_action(connection, PackageAction::Install, &task.package),
-        TaskType::Uninstall => run_package_action(connection, PackageAction::Uninstall, &task.package),
+        TaskType::Uninstall => {
+            run_package_action(connection, PackageAction::Uninstall, &task.package)
+        }
         TaskType::UpdateAll => run_system_action(connection, PackageAction::UpdateAll),
         TaskType::UpgradeAll => run_system_action(connection, PackageAction::UpgradeAll),
-        TaskType::CopyToRemote => transport::copy_to_remote(connection, &task.src_file, &task.dst_file),
-        TaskType::Include => Err("Include tasks should be expanded during YAML parsing".to_string()),
+        TaskType::CopyToRemote => {
+            transport::copy_to_remote(connection, &task.src_file, &task.dst_file)
+        }
+        TaskType::Include => {
+            Err("Include tasks should be expanded during YAML parsing".to_string())
+        }
     }
 }
 
@@ -55,12 +63,18 @@ fn build_package_command(
         return Err("Package name is required for this task".to_string());
     }
 
-    let package_command = connection
-        .os
-        .command_for(action)
-        .ok_or_else(|| format!("Unsupported OS family for package actions: {}", connection.os))?;
+    let package_command = connection.os.command_for(action).ok_or_else(|| {
+        format!(
+            "Unsupported OS family for package actions: {}",
+            connection.os
+        )
+    })?;
 
-    Ok(format!("{} {}", package_command, super::utils::shell_quote_words(package)))
+    Ok(format!(
+        "{} {}",
+        package_command,
+        super::utils::shell_quote_words(package)
+    ))
 }
 
 fn build_system_command(connection: &Connection, action: PackageAction) -> Result<String, String> {
@@ -68,5 +82,10 @@ fn build_system_command(connection: &Connection, action: PackageAction) -> Resul
         .os
         .command_for(action)
         .map(str::to_string)
-        .ok_or_else(|| format!("Unsupported OS family for system actions: {}", connection.os))
+        .ok_or_else(|| {
+            format!(
+                "Unsupported OS family for system actions: {}",
+                connection.os
+            )
+        })
 }

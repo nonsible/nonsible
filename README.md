@@ -133,7 +133,7 @@ This allow you to filtering the execution of tasks.
 - When sudo is enabled, the password is sent through SSH stdin instead of being embedded in the command line. For automation, passwordless sudo is the recommended setup, and storing `sudo_password` in YAML should be avoided.
 - Connection handling is split across smaller modules, and target loading resolves relative PEM paths from the YAML file before building each connection.
 - SSH and SCP use `StrictHostKeyChecking=yes`, so target host keys must already exist in `known_hosts`.
-- The release workflow runs on `v*` tags, runs `cargo test --locked`, builds the release binary, and publishes it.
+- The release workflow runs on semantic version tags such as `0.0.1`, runs `cargo test --locked`, builds the release binary, and publishes it.
 - The dependency set is smaller now; `regex` and `clearscreen` are no longer used.
 
 ## Github Action
@@ -146,7 +146,7 @@ Relative PEM paths are resolved from the YAML file location before permissions a
 
 The action skips a PEM path that does not exist instead of stopping before Nonsible runs. It also keeps the YAML path and resolved PEM paths quoted, which helps when filenames include spaces.
 
-The action downloads the release asset that matches the action ref you invoke (for example `NeddM/nonsible@v0.1`) instead of executing whatever happens to be the latest release.
+The action downloads the release asset that matches the action ref you invoke (for example `nonsible/nonsible@0.0.1`) instead of executing whatever happens to be the latest release.
 
 If you invoke the action from a branch or commit SHA instead of a release tag, set `releaseTag` explicitly so the workflow still downloads the intended published binary.
 
@@ -171,7 +171,7 @@ jobs:
         ssh-keyscan -H 4.3.2.1 >> ~/.ssh/known_hosts
 
     - name: Execute Nonsible
-      uses: NeddM/nonsible@v0.1
+      uses: nonsible/nonsible@0.0.1
       with:
         # Required arguments
         targetYAML: targets/targets1.yaml
@@ -311,7 +311,7 @@ Esto te permite filtrar la ejecución de algunas tareas en algunas conexiones.
 - Cuando sudo está activado, la contraseña se envía por stdin a SSH en lugar de incrustarse en la línea de comando. Para automatización, es preferible usar sudo sin contraseña y evitar guardar `sudo_password` en YAML.
 - El código de conexiones está repartido en módulos más pequeños, y la carga de targets resuelve las rutas PEM relativas desde el YAML antes de construir cada conexión.
 - SSH y SCP usan `StrictHostKeyChecking=yes`, así que la clave del host debe existir previamente en `known_hosts`.
-- El workflow de release se ejecuta con tags `v*`, corre `cargo test --locked`, compila el binario de release y publica el artefacto.
+- El workflow de release se ejecuta con tags de versión semántica como `0.0.1`, corre `cargo test --locked`, compila el binario de release y publica el artefacto.
 - La lista de dependencias es más pequeña; ya no se usan `regex` ni `clearscreen`.
 
 ## Github Action
@@ -323,7 +323,7 @@ Las rutas PEM relativas se resuelven a partir de la ubicación del YAML antes de
 
 Si una ruta PEM no existe, el workflow la salta y sigue con las demás antes de ejecutar Nonsible. También deja entre comillas la ruta del YAML y las rutas PEM resueltas, así que los nombres con espacios se manejan mejor.
 
-La action descarga el binario de la release asociada al ref con el que la invocas (por ejemplo `NeddM/nonsible@v0.1`) en vez de ejecutar automáticamente la última release publicada.
+La action descarga el binario de la release asociada al ref con el que la invocas (por ejemplo `nonsible/nonsible@0.0.1`) en vez de ejecutar automáticamente la última release publicada.
 
 Si invocas la action desde una rama o un commit SHA en lugar de un tag de release, define `releaseTag` para indicar qué binario publicado debe descargarse.
 
@@ -348,7 +348,7 @@ jobs:
         ssh-keyscan -H 4.3.2.1 >> ~/.ssh/known_hosts
 
     - name: Execute Nonsible
-      uses: NeddM/nonsible@v0.1
+      uses: nonsible/nonsible@0.0.1
       with:
         # Required arguments
         targetYAML: targets/targets1.yaml
@@ -359,3 +359,9 @@ jobs:
         nocolor: false
         debugoutput: false
 ```
+
+## License / Licencia
+
+Nonsible is open-source software distributed under the [MIT License](LICENSE).
+
+Nonsible es software de código abierto distribuido bajo la [licencia MIT](LICENSE).
